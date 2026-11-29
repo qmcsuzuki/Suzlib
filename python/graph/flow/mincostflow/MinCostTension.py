@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 
+from python.graph.flow.mincostflow.DAGMinCostFlow import DAGMinCostFlow
 from python.graph.flow.mincostflow.MinCostBFlow import MinCostBFlow
 
 
@@ -16,7 +17,7 @@ class MinCostTension:
     """
 
     def __init__(self, n: int, *, dag: bool) -> None:
-        self._flow = MinCostBFlow(n, dag=dag)
+        self._flow = DAGMinCostFlow(n) if dag else MinCostBFlow(n)
         self._balance = [0] * n
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0

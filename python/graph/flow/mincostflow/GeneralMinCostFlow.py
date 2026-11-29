@@ -32,10 +32,8 @@ class GeneralMinCostFlow(MinCostBFlow):
         assert g.min_cost_flow(0, 2) == (2, -4)
     """
 
-    _dag_mode = False
-
     def __init__(self, n: int, dense: bool = False) -> None:
-        super().__init__(n, dense, dag=self._dag_mode)
+        super().__init__(n, dense)
         self._scaled = False
 
     def potential(self) -> list[int]:
@@ -80,7 +78,7 @@ class GeneralMinCostFlow(MinCostBFlow):
 
     def _plain_st(self):
         return not self._ranges and not any(self._balance) and all(
-            lo == 0 and (self._dag or c >= 0) for _, _, lo, _, c in self._edges
+            lo == 0 and (self._dag_mode or c >= 0) for _, _, lo, _, c in self._edges
         )
 
     def _direct_st(self, s, t, limit, minimize):
@@ -98,7 +96,7 @@ class GeneralMinCostFlow(MinCostBFlow):
         limit = self._terminals(s, t, flow_limit)
         if self._plain_st():
             return self._direct_st(s, t, limit, False)
-        if self._dag and not self._ranges:
+        if self._dag_mode and not self._ranges:
             # ダミー辺を通る単純残余閉路では、実辺の費用の絶対値の和は penalty 未満。
             penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
             return self._dummy_flow(s, t, limit, -penalty, 1)
@@ -133,7 +131,7 @@ class GeneralMinCostFlow(MinCostBFlow):
     def _dummy_flow(self, s, t, limit, flow_cost, scale):
         # scale * 元費用 + flow_cost * F を最小化する。
         forward = False
-        if self._dag:
+        if self._dag_mode:
             adj = [[] for _ in range(self._n)]
             for u, v, lo, hi, _ in self._edges:
                 if lo < hi:
@@ -162,7 +160,7 @@ class GeneralMinCostFlow(MinCostBFlow):
 
     def _scale_costs(self, k):
         # solve 前に内部の費用を k 倍する。self._edges は元の費用のまま
-        # （get_edge が返す費用と、dag=False の負費用辺の向きの判定は変わらない）。
+        # （get_edge が返す費用と、一般グラフの負費用辺の向きの判定は変わらない）。
         for e in self._graph._edges:
             e.cost *= k
             e.rev.cost *= k

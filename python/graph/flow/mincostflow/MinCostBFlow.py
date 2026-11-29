@@ -17,23 +17,16 @@ class MinCostBFlow:
     成功時 (True, 最小費用)、実行不能時 (False, 0) を返す。
     get_edge / edges は成功後のみ。元の辺を追加順に、元の向き・費用で返す。
 
-    dag はキーワード引数で必ず指定する。dag=False では、非負費用辺は下限、負費用辺は上限まで流した状態を
+    非負費用辺は下限、負費用辺は上限まで流した状態を
     基準にする。負費用辺は逆向き・費用 -cost の辺に置き換え、残りの需給を
     補助始点・終点間の MCFGraph で満たす。初期残余費用は全て非負。
     変換後の流量 x から、非負費用辺は lower+x、負費用辺は upper-x と復元。
-
-    dag=True では負費用辺も反転せず、全辺を下限まで流した状態を基準にする。
-    負費用辺は MCFGraph の初期ポテンシャルで扱い、上限まで流すことはない。
-    正容量の負費用辺がある場合、upper > lower の辺全体が DAG であることを要し、
-    閉路があれば solve で AssertionError。負閉路・負費用の自己ループは不可。
-    頂点番号がトポロジカル順なら、初期ポテンシャルの計算は O(n+m) の1パス。
 
     n 頂点 m 辺、変換後の総供給量 D、増流回数 A<=D として、
     構築 O(n+m)、solve は sparse で O(n+m+(A+1)*(n+m+1)*log(n+m+2))、
     dense で O(n+m+(A+1)*((n+1)**2+m))。空間 O(n+m)。
     D は「指定した需給 + 基準状態の流量による需給」の正の部分の和。
-    dag=False では負費用辺の upper が D に入る。dag=True では下限だけが入り、
-    負費用辺の容量は D に影響しない。
+    負費用辺の upper は基準状態の需給を通じて D に影響する。
     巨大容量でも1回でまとめて増流する場合はあるが、scaling は行わない。
 
     費用ゼロの範囲だけなら、頂点ごとに合算し、基準流量による補正後に正負で分割する。
@@ -42,13 +35,11 @@ class MinCostBFlow:
     M_v = 2*(v に入る辺と出る辺の上限の和) + |v の固定の需給| + (v の範囲の有限な端点の絶対値の和)
     で置き換える（最適解を変えない十分大きい値）。同じ頂点で、hi="inf" の範囲の費用が
     別の lo="-inf" の範囲の費用より小さいと費用が下に非有界なので、solve で AssertionError。
-    dag=False で cost < 0 の範囲は上限まで流した状態を基準にするため、その幅が D に入る。
-    dag=True では cost < 0 の範囲（幅が正）も負費用辺として数え、upper > lower の元の辺
-    全体が DAG であることを要する（z は出る辺しか持たないので新たな閉路は作らない）。
+    cost < 0 の範囲は上限まで流した状態を基準にするため、その幅が D に入る。
     add_balance / get_edge は O(1)、add_edge は償却 O(1)、edges は O(m)。
 
     使用例:
-        g = MinCostBFlow(2, dag=False)
+        g = MinCostBFlow(2)
         g.add_balance(0, 2)
         g.add_balance(1, -2)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
@@ -56,13 +47,15 @@ class MinCostBFlow:
         assert g.get_edge(0).flow == 2
 
         # 頂点 0 は 3 単位まで費用 1、それを超えると費用 5 で供給できる。
-        g = MinCostBFlow(2, dag=False)
+        g = MinCostBFlow(2)
         g.add_balance_range(0, 0, 3, cost=1)
         g.add_balance_range(0, 0, "inf", cost=5)
         g.add_balance(1, -4)
         g.add_edge(0, 1, lower=0, upper=10, cost=0)
         assert g.solve() == (True, 8) and g.balance(0) == 4
     """
+
+    _dag_mode = False
 
     class Edge(NamedTuple):
         src: int
@@ -72,13 +65,10 @@ class MinCostBFlow:
         flow: int
         cost: int
 
-    def __init__(self, n: int, dense: bool = False, *, dag: bool) -> None:
-        """n 頂点、全需給0で初期化。dense=True は密 Dijkstra を用いる。
-        dag=True は負費用辺を反転せず、DAG 上の初期ポテンシャルで扱う。
-        """
+    def __init__(self, n: int, dense: bool = False) -> None:
+        """n 頂点、全需給0で初期化。dense=True は密 Dijkstra を用いる。"""
         assert n >= 0
         self._n = n
-        self._dag = dag
         self._graph = MCFGraph(n + 2, dense=dense)
         self._balance = [0] * n
         self._ranges: list[tuple[int, int | str, int | str, int]] = []
@@ -111,7 +101,7 @@ class MinCostBFlow:
         assert not self._solved
         assert 0 <= src < self._n and 0 <= dst < self._n
         assert 0 <= lower <= upper
-        if cost < 0 and not self._dag:
+        if cost < 0 and not self._dag_mode:
             initial = upper
             i = self._graph.add_edge(dst, src, upper - lower, -cost)
         else:
@@ -210,7 +200,7 @@ class MinCostBFlow:
                 initial_cost += lo * cost
                 if lo == hi:
                     continue
-                if cost < 0 and not self._dag:
+                if cost < 0 and not self._dag_mode:
                     # add_edge と同様、負費用は上限まで流した状態を基準にして反転する。
                     g.add_edge(v, z, hi - lo, -cost)
                     need[v] += hi - lo
@@ -233,7 +223,7 @@ class MinCostBFlow:
             return False, 0
         # 全必須辺が飽和し、source は出られず sink には入れない。
         # したがって端点を変えても必須需給は保存される。
-        if optional and self._dag and any(c < 0 and l < h for _, _, l, h, c in self._edges):
+        if optional and self._dag_mode and any(c < 0 and l < h for _, _, l, h, c in self._edges):
             _, extra = g.min_cost_flow(*optional)
             cost += extra
         self._feasible = True
@@ -250,7 +240,7 @@ class MinCostBFlow:
         assert 0 <= i < len(self._edges)
         src, dst, lower, upper, cost = self._edges[i]
         x = self._graph.get_edge(i).flow
-        flow = upper - x if cost < 0 and not self._dag else lower + x
+        flow = upper - x if cost < 0 and not self._dag_mode else lower + x
         return self.Edge(src, dst, lower, upper, flow, cost)
 
     def edges(self) -> list[Edge]:
