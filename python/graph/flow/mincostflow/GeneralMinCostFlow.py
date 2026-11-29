@@ -9,20 +9,43 @@ class GeneralMinCostFlow(MinCostBFlow):
     """区間需給 b と st 流量 F を同時に指定できる整数最小費用流。
 
     元辺の流出量−流入量は b + F(e_s-e_t)。balance(v) は元辺の流出量−流入量。
-    b-flow は (実行可能か, 費用)、st-flow は (F, 費用)、実行不能なら (-1, 0)。
-    求解は一度のみ。辺・需給の登録と解の取得は MinCostBFlow と共通。
+    辺・需給の登録と解の取得（get_edge / edges / balance）は MinCostBFlow と共通。
+    求解は次のいずれか一度のみ。実行不能なら min_cost_bflow は (False, 0)、他は (-1, 0)。
+    - min_cost_bflow(): F=0 で費用最小。(実行可能か, 費用)
+    - exact_flow(s, t, F): 流量 F ちょうどで費用最小。(F, 費用)
+    - flow(s, t, limit): 流量 limit 以下で最大、その中で費用最小。(流量, 費用)
+    - min_cost_flow(s, t, limit): 流量 limit 以下で費用最小、同費用なら流量最小。(流量, 費用)
+    flow / min_cost_flow の limit は省略可。省略時は s, t の需給と辺容量から上界を取り、
+    s の需給の下限と t の需給の上限が両方 "-inf" / "inf" なら ValueError。
+
+    計算量は MinCostBFlow.solve 1 回分（D に F や limit が加わる）。
+    flow は加えて BFlow の最大流 1 回。min_cost_flow は費用を内部で 2 倍するため、
+    その後の potential() は不可。
+
+    使用例:
+        g = GeneralMinCostFlow(3)
+        g.add_edge(0, 1, 0, 2, 1)
+        g.add_edge(1, 2, 0, 2, -3)
+        g.add_balance_range(1, -1, 0)  # 頂点 1 で 1 単位まで吸収できる
+        assert g.min_cost_flow(0, 2) == (2, -4)
     """
 
     _dag_mode = False
 
     def __init__(self, n: int, dense: bool = False) -> None:
         super().__init__(n, dense, dag=self._dag_mode)
+        self._scaled = False
 
-    def min_cost_bflow(self):
+    def potential(self) -> list[int]:
+        """MinCostBFlow.potential と同じ。min_cost_flow の後は不可。"""
+        assert not self._scaled, "potential() is unavailable after min_cost_flow()"
+        return super().potential()
+
+    def min_cost_bflow(self) -> tuple[bool, int]:
         """指定した需給だけで最小費用を求める。"""
         return self.solve()
 
-    def min_cost_flow(self, s, t, flow):
+    def exact_flow(self, s: int, t: int, flow: int) -> tuple[int, int]:
         """指定流量ちょうどで費用を最小化する。"""
         assert s != t and flow >= 0
         self.add_balance(s, flow)
@@ -68,7 +91,7 @@ class GeneralMinCostFlow(MinCostBFlow):
         self._balances[t] = -flow
         return flow, cost
 
-    def min_cost_max_flow(self, s, t, flow_limit=None):
+    def flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """流量を最大化し、その流量で費用最小。最大流計算の後に固定需給を解く。"""
         limit = self._terminals(s, t, flow_limit)
         if self._plain_st():
@@ -85,12 +108,14 @@ class GeneralMinCostFlow(MinCostBFlow):
         if not graph.solve():
             self._solved = True
             return -1, 0
-        return self.min_cost_flow(s, t, graph.maximize_edge(edge))
+        return self.exact_flow(s, t, graph.maximize_edge(edge))
 
-    def min_cost_st_flow(self, s, t, flow_limit=None):
-        """0 以上の流量も自由に選んで費用最小。同費用の流量は任意。"""
+    def min_cost_flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
+        """0 以上 limit 以下の流量も選んで費用最小。同費用なら流量最小。"""
         limit = self._terminals(s, t, flow_limit)
+        self._scaled = True
         if self._plain_st():
+            # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
             return self._direct_st(s, t, limit, True)
         forward = False
         if self._dag:
@@ -101,12 +126,19 @@ class GeneralMinCostFlow(MinCostBFlow):
             order = topological_sort(adj)
             assert order is not None, "graph must be a DAG"
             forward = order.index(s) < order.index(t)
+        # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す（DAGLowerBoundMinCostFlow と同じ）。
+        # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
+        # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
+        # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。
+        self._scale_costs(2)
         if forward:
+            # F = limit - x。s→t の負費用辺は DAG のトポロジカル順に沿う。
             self.add_balance(s, limit)
             self.add_balance(t, -limit)
-            dummy = self.add_edge(s, t, 0, limit, 0)
+            dummy = self.add_edge(s, t, 0, limit, -1)
         else:
-            dummy = self.add_edge(t, s, 0, limit, 0)
+            # F = x。
+            dummy = self.add_edge(t, s, 0, limit, 1)
         ok, cost = self.solve()
         self._edges.pop()
         if not ok:
@@ -115,4 +147,15 @@ class GeneralMinCostFlow(MinCostBFlow):
         u, v = (s, t) if forward else (t, s)
         self._balances[u] -= x
         self._balances[v] += x
-        return (limit - x if forward else x), cost
+        if forward:
+            return limit - x, (cost + x) // 2
+        return x, (cost - x) // 2
+
+    def _scale_costs(self, k):
+        # solve 前に内部の費用を k 倍する。self._edges は元の費用のまま
+        # （get_edge が返す費用と、dag=False の負費用辺の向きの判定は変わらない）。
+        for e in self._graph._edges:
+            e.cost *= k
+            e.rev.cost *= k
+        self._ranges = [(v, lo, hi, c * k) for v, lo, hi, c in self._ranges]
+        self._initial_cost *= k

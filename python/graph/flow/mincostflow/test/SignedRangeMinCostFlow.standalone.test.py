@@ -50,15 +50,17 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                 f = 0 if ok else -1
                 expected = best.get(0)
             elif mode == 1:
-                f, cost = g.min_cost_flow(s, t, limit)
+                f, cost = g.exact_flow(s, t, limit)
                 expected = best.get(limit)
             elif mode == 2:
-                f, cost = g.min_cost_max_flow(s, t, limit)
+                f, cost = g.flow(s, t, limit)
                 expected = best[max(best)] if best else None
                 assert f == max(best, default=-1)
             else:
-                f, cost = g.min_cost_st_flow(s, t, limit)
+                f, cost = g.min_cost_flow(s, t, limit)
                 expected = min(best.values(), default=None)
+                # 同費用なら流量最小。
+                assert f == min((k for k, c in best.items() if c == expected), default=-1)
             assert (f >= 0) == (expected is not None)
             if f >= 0:
                 assert cost == best[f] == expected
