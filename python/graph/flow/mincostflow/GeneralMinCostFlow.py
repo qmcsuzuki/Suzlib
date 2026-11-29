@@ -127,7 +127,7 @@ class GeneralMinCostFlow(MinCostBFlow):
             order = topological_sort(adj)
             assert order is not None, "graph must be a DAG"
             forward = order.index(s) < order.index(t)
-        # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す（DAGLowerBoundMinCostFlow と同じ）。
+        # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す。
         # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
         # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
         # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。

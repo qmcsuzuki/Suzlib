@@ -1,6 +1,6 @@
 # competitive-verifier: TITLE DAG の最小費用パス被覆・パス選択
 
-from python.graph.flow.mincostflow.DAGLowerBoundMinCostFlow import DAGLowerBoundMinCostFlow
+from python.graph.flow.mincostflow.DAGMinCostFlow import DAGMinCostFlow
 from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 
 
@@ -21,11 +21,11 @@ class DAGPathCover:
       本数ちょうど K は n-K 個のマッチ、本数高々 K は n 単位の流量と
       容量 K の s→t 直通辺で表す。
     - その他: 頂点を in/out に分割し、必須頂点の in→out 辺に下限1を付けた
-      s-t 流を DAGLowerBoundMinCostFlow で解く。本数ちょうど K は solve(K)、
-      高々 K は min_cost_flow(K)。
+      s-t 流を DAGMinCostFlow で解く。本数ちょうど K は exact_flow(s, t, K)、
+      高々 K は min_cost_flow(s, t, K)。
 
     同費用なら本数最小とするための費用拡大は、上限 K に依存しない。
-    - 分割グラフ: 本数 = s-t 流量なので、DAGLowerBoundMinCostFlow.min_cost_flow
+    - 分割グラフ: 本数 = s-t 流量なので、DAGMinCostFlow.min_cost_flow
       の「同費用なら流量最小」をそのまま使う（内部の倍率は2）。
     - 二部マッチングの本数高々 K: 本数 = 直通辺の流量。結合費用を2倍し直通辺を
       費用1にする。単純閉路は直通辺を高々1回通るので、実費用が負の閉路は負の
@@ -131,22 +131,19 @@ class DAGPathCover:
             ):
                 raise ValueError("specify path_count or path_limit for this shared-path problem")
             k = n
+        self._check_dag()
         if self._disjoint:
             if self._exact is not None and k > n:
-                self._check_dag()
                 return -1, 0
             k = min(k, n)
         if k == 0:
-            self._check_dag()
             if any(self._required):
                 return -1, 0
             self._count = 0
             return 0, 0
         if (self._disjoint and all(self._required)
                 and all(self._start_capacity) and all(self._end_capacity)):
-            self._check_dag()
             return self._solve_full_cover(k)
-        # 分割グラフの DAG 判定は DAGLowerBoundMinCostFlow が行う。
         return self._solve_lower_bound(k)
 
     def _check_dag(self) -> None:
@@ -179,7 +176,7 @@ class DAGPathCover:
         """頂点を in/out に分割し、必須頂点を下限1とする DAG 上の s-t 流。"""
         n = self._n
         s, t = 0, 2 * n + 1
-        g = DAGLowerBoundMinCostFlow(t + 1, s, t, dense=self._dense)
+        g = DAGMinCostFlow(t + 1, dense=self._dense)
         starts = [-1] * n
         ends = [-1] * n
         for v in range(n):
@@ -200,9 +197,9 @@ class DAGPathCover:
         edge_ids = [g.add_edge(2 * u + 2, 2 * v + 1, 0, k, c)
                     for u, v, c in self._edges]
         if self._exact is None:
-            count, cost = g.min_cost_flow(k)
+            count, cost = g.min_cost_flow(s, t, k)
         else:
-            count, cost = g.solve(k)
+            count, cost = g.exact_flow(s, t, k)
         if count < 0:
             return -1, 0
         start_flow = [g.get_edge(i).flow if i >= 0 else 0 for i in starts]
