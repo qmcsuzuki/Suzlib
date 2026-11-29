@@ -19,7 +19,8 @@ class GeneralMinCostFlow(MinCostBFlow):
     s の需給の下限と t の需給の上限が両方 "-inf" / "inf" なら ValueError。
 
     計算量は MinCostBFlow.solve 1 回分（D に F や limit が加わる）。
-    flow の一般経路では、先に実行可能性判定と流量最大化で最大流を高々 2 回求める。
+    DAG で区間需給がない場合の flow はダミー辺を用いて MCF 1 回で解く。
+    BFlow を使う経路では、先に実行可能性判定と流量最大化で最大流を高々 2 回求める。
     min_cost_flow は費用を内部で 2 倍するため、
     その後の potential() は不可。
 
@@ -93,10 +94,14 @@ class GeneralMinCostFlow(MinCostBFlow):
         return flow, cost
 
     def flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
-        """流量を最大化し、その流量で費用最小。最大流計算の後に固定需給を解く。"""
+        """流量を最大化し、その流量で費用最小。"""
         limit = self._terminals(s, t, flow_limit)
         if self._plain_st():
             return self._direct_st(s, t, limit, False)
+        if self._dag and not self._ranges:
+            # ダミー辺を通る単純残余閉路では、実辺の費用の絶対値の和は penalty 未満。
+            penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
+            return self._dummy_flow(s, t, limit, -penalty, 1)
         graph = BFlow(self._n)
         for i in range(len(self._edges)):
             e = self._graph.get_edge(i)
@@ -118,6 +123,15 @@ class GeneralMinCostFlow(MinCostBFlow):
         if self._plain_st():
             # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
             return self._direct_st(s, t, limit, True)
+        # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す。
+        # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
+        # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
+        # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。
+        self._scale_costs(2)
+        return self._dummy_flow(s, t, limit, 1, 2)
+
+    def _dummy_flow(self, s, t, limit, flow_cost, scale):
+        # scale * 元費用 + flow_cost * F を最小化する。
         forward = False
         if self._dag:
             adj = [[] for _ in range(self._n)]
@@ -127,30 +141,24 @@ class GeneralMinCostFlow(MinCostBFlow):
             order = topological_sort(adj)
             assert order is not None, "graph must be a DAG"
             forward = order.index(s) < order.index(t)
-        # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す。
-        # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
-        # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
-        # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。
-        self._scale_costs(2)
         if forward:
-            # F = limit - x。s→t の負費用辺は DAG のトポロジカル順に沿う。
+            # F = limit - x。
             self.add_balance(s, limit)
             self.add_balance(t, -limit)
-            dummy = self.add_edge(s, t, 0, limit, -1)
+            u, v, dummy_cost = s, t, -flow_cost
         else:
             # F = x。
-            dummy = self.add_edge(t, s, 0, limit, 1)
+            u, v, dummy_cost = t, s, flow_cost
+        dummy = self.add_edge(u, v, 0, limit, dummy_cost)
         ok, cost = self.solve()
         self._edges.pop()
         if not ok:
             return -1, 0
         x = self._graph.get_edge(dummy).flow
-        u, v = (s, t) if forward else (t, s)
         self._balances[u] -= x
         self._balances[v] += x
-        if forward:
-            return limit - x, (cost + x) // 2
-        return x, (cost - x) // 2
+        flow = limit - x if forward else x
+        return flow, (cost - dummy_cost * x) // scale
 
     def _scale_costs(self, k):
         # solve 前に内部の費用を k 倍する。self._edges は元の費用のまま
