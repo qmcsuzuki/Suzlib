@@ -36,7 +36,9 @@ class MinCostBFlow:
     負費用辺の容量は D に影響しない。
     巨大容量でも1回でまとめて増流する場合はあるが、scaling は行わない。
 
-    範囲は補助頂点 z からの辺 z→v（容量 hi-lo、費用 cost）で表す。無制限側は頂点ごとの値
+    費用ゼロの範囲だけなら、頂点ごとに合算し、基準流量による補正後に正負で分割する。
+    必須需給を満たした後、負費用の任意増流だけを行う。
+    費用付き範囲を含む場合、範囲は補助頂点 z からの辺 z→v（容量 hi-lo、費用 cost）で表す。無制限側は頂点ごとの値
     M_v = 2*(v に入る辺と出る辺の上限の和) + |v の固定の需給| + (v の範囲の有限な端点の絶対値の和)
     で置き換える（最適解を変えない十分大きい値）。同じ頂点で、hi="inf" の範囲の費用が
     別の lo="-inf" の範囲の費用より小さいと費用が下に非有界なので、solve で AssertionError。
@@ -121,6 +123,46 @@ class MinCostBFlow:
         self._initial_cost += initial * cost
         return i
 
+    def _signed_ranges(self, need):
+        # 基準状態の残余辺から、各頂点で実現しうる需給の上下界を求める。
+        n = self._n
+        lower = [0] * n
+        upper = [0] * n
+        for i in range(len(self._edges)):
+            e = self._graph.get_edge(i)
+            upper[e.src] += e.cap
+            lower[e.dst] -= e.cap
+        lo = need.copy()
+        hi = need.copy()
+        for v, l, h, _ in self._ranges:
+            if l == "-inf":
+                lo[v] = None
+            elif lo[v] is not None:
+                lo[v] += l
+            if h == "inf":
+                hi[v] = None
+            elif hi[v] is not None:
+                hi[v] += h
+        g = self._graph
+        s, t = g.add_vertex(), g.add_vertex()
+        for v in range(n):
+            l = lower[v] if lo[v] is None else max(lower[v], lo[v])
+            h = upper[v] if hi[v] is None else min(upper[v], hi[v])
+            if l > h:
+                return None
+            a = min(max(0, l), h)
+            need[v] = a
+            if h > a:
+                g.add_edge(s, v, h - a, 0)
+            if l < a:
+                g.add_edge(v, t, a - l, 0)
+        supply = sum(max(b, 0) for b in need)
+        demand = sum(max(-b, 0) for b in need)
+        need.extend((0, 0, demand, -supply))
+        if supply and demand:
+            g.add_edge(s, t, min(supply, demand), 0)
+        return s, t
+
     def solve(self) -> tuple[bool, int]:
         """最小費用解を構築し (実行可能か, 費用) を返す。実行不能は (False, 0)。"""
         assert not self._solved
@@ -129,7 +171,12 @@ class MinCostBFlow:
         g = self._graph
         need = self._balance.copy()
         initial_cost = self._initial_cost
-        if self._ranges:
+        optional = None
+        if self._ranges and all(c == 0 for _, _, _, c in self._ranges):
+            optional = self._signed_ranges(need)
+            if optional is None:
+                return False, 0
+        elif self._ranges:
             # 無制限側を頂点ごとの十分大きい値 M_v で置き換える。
             bound = [abs(b) for b in self._balance]
             for src, dst, _, upper, _ in self._edges:
@@ -184,6 +231,11 @@ class MinCostBFlow:
         sent, cost = g.flow(source, sink, required)
         if sent != required:
             return False, 0
+        # 全必須辺が飽和し、source は出られず sink には入れない。
+        # したがって端点を変えても必須需給は保存される。
+        if optional and self._dag and any(c < 0 and l < h for _, _, l, h, c in self._edges):
+            _, extra = g.min_cost_flow(*optional)
+            cost += extra
         self._feasible = True
         balances = [0] * n
         for e in self.edges():
