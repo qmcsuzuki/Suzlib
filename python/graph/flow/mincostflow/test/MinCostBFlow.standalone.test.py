@@ -3,6 +3,7 @@
 from itertools import product
 from random import Random
 
+from python.graph.flow.mincostflow.DAGMinCostFlow import DAGMinCostFlow
 from python.graph.flow.mincostflow.MinCostBFlow import MinCostBFlow
 
 
@@ -15,7 +16,7 @@ def rejects(action):
 
 
 def dag_allowed(n, edges):
-    """dag=True で解けるか。正容量の負費用辺がなければ閉路があってもよい。"""
+    """DAGMinCostFlow で解けるか。正容量の負費用辺がなければ閉路があってもよい。"""
     active = [(u, v) for u, v, lo, hi, _ in edges if lo < hi]
     if not any(lo < hi and c < 0 for _, _, lo, hi, c in edges):
         return True
@@ -33,11 +34,11 @@ def dag_allowed(n, edges):
 
 
 def check(n, edges, balance, expected):
-    modes = [(dense, False) for dense in (False, True)]
+    modes = [(dense, MinCostBFlow) for dense in (False, True)]
     if dag_allowed(n, edges):
-        modes += [(dense, True) for dense in (False, True)]
-    for dense, dag in modes:
-        g = MinCostBFlow(n, dense=dense, dag=dag)
+        modes += [(dense, DAGMinCostFlow) for dense in (False, True)]
+    for dense, solver in modes:
+        g = solver(n, dense=dense)
         for i, e in enumerate(edges):
             assert g.add_edge(*e) == i
         for v, b in enumerate(balance):
@@ -77,7 +78,7 @@ def check(n, edges, balance, expected):
                 assert reduced >= 0
             if e.flow > e.lower:
                 assert reduced <= 0
-        if dag:
+        if solver is DAGMinCostFlow:
             # 負費用辺も反転していない。
             for i, (u, v, _, _, _) in enumerate(edges):
                 assert g._graph.get_edge(i)[:2] == (u, v)
@@ -110,7 +111,7 @@ for _ in range(1000):
             balance[-1] -= sum(balance)
     check(n, edges, balance, best.get(tuple(balance)))
 
-# 番号順の DAG、番号をシャッフルした DAG で dag=True も総当たりと比較する。
+# 番号順の DAG、番号をシャッフルした DAG で DAGMinCostFlow も総当たりと比較する。
 rng = Random(20261119)
 for _ in range(1000):
     n = rng.randrange(1, 6)
@@ -138,16 +139,16 @@ for _ in range(1000):
     assert dag_allowed(n, edges)
     check(n, edges, balance, best[balance])
 
-# dag=True では、正容量の負費用辺があるとき閉路を拒否する。
-g = MinCostBFlow(2, dag=True)
+# DAGMinCostFlow では、正容量の負費用辺があるとき閉路を拒否する。
+g = DAGMinCostFlow(2)
 g.add_edge(0, 1, 0, 1, -1)
 g.add_edge(1, 0, 0, 1, 0)
 rejects(g.solve)
-g = MinCostBFlow(1, dag=True)
+g = DAGMinCostFlow(1)
 g.add_edge(0, 0, 0, 1, -1)
 rejects(g.solve)
-# 負費用辺の容量が巨大でも、dag=True では下限分しか補助辺に流さない。
-g = MinCostBFlow(3, dag=True)
+# 負費用辺の容量が巨大でも、DAGMinCostFlow では下限分しか補助辺に流さない。
+g = DAGMinCostFlow(3)
 g.add_balance(0, 1)
 g.add_balance(2, -1)
 g.add_edge(0, 1, 0, 10**18, -5)
@@ -257,14 +258,14 @@ for _ in range(400):
             else:
                 if expected is None or total < expected:
                     expected = total
-    # dag=True では幅が正の負費用の範囲も負費用辺として数え、元の正容量の辺が DAG であることを要する。
+    # DAGMinCostFlow では幅が正の負費用の範囲も負費用辺として数え、元の正容量の辺が DAG であることを要する。
     negative_range = any(c < 0 and not (isinstance(lo, int) and lo == hi) for rs in ranges for lo, hi, c in rs)
     allowed = dag_allowed(n, edges) and (not negative_range or acyclic(n, edges))
-    modes = [(dense, False) for dense in (False, True)]
+    modes = [(dense, MinCostBFlow) for dense in (False, True)]
     if allowed:
-        modes += [(dense, True) for dense in (False, True)]
-    for dense, dag in modes:
-        g = MinCostBFlow(n, dense=dense, dag=dag)
+        modes += [(dense, DAGMinCostFlow) for dense in (False, True)]
+    for dense, solver in modes:
+        g = solver(n, dense=dense)
         for i, e in enumerate(edges):
             assert g.add_edge(*e) == i
         for v in range(n):
@@ -303,25 +304,25 @@ for _ in range(400):
 assert tested >= 300 and arbitrage >= 10, (tested, arbitrage)
 
 # 範囲の誤指定は拒否する。
-g = MinCostBFlow(2, dag=False)
+g = MinCostBFlow(2)
 rejects(lambda: g.add_balance_range(0, 3, 2))
 rejects(lambda: g.add_balance_range(0, "inf", 2))
 rejects(lambda: g.add_balance_range(0, 0, "-inf"))
 # 非有界の判定: 費用が等しい組と、両側無制限の範囲 1 つは許す。同じ頂点に多数の範囲があっても線形時間。
-g = MinCostBFlow(2, dag=False)
+g = MinCostBFlow(2)
 g.add_balance_range(0, 0, "inf", 2)
 g.add_balance_range(0, "-inf", 0, 2)
 g.add_balance(1, -3)
 g.add_edge(0, 1, 0, 5, 1)
 assert g.solve() == (True, 9) and g.balance(0) == 3
-g = MinCostBFlow(1, dag=False)
+g = MinCostBFlow(1)
 g.add_balance_range(0, "-inf", "inf", -1)
 assert g.solve() == (True, 0)
-g = MinCostBFlow(1, dag=False)
+g = MinCostBFlow(1)
 for _ in range(10**5):
     g.add_balance_range(0, "-inf", "inf", 0)
 assert g.solve() == (True, 0)
-g = MinCostBFlow(1, dag=False)
+g = MinCostBFlow(1)
 g.add_balance_range(0, 0, "inf", 1)
 g.add_balance_range(0, "-inf", 0, 2)
 rejects(g.solve)
