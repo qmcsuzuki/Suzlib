@@ -19,7 +19,8 @@ class GeneralMinCostFlow(MinCostBFlow):
     s の需給の下限と t の需給の上限が両方 "-inf" / "inf" なら ValueError。
 
     計算量は MinCostBFlow.solve 1 回分（D に F や limit が加わる）。
-    flow は加えて BFlow の最大流 1 回。min_cost_flow は費用を内部で 2 倍するため、
+    flow の一般経路では、先に実行可能性判定と流量最大化で最大流を高々 2 回求める。
+    min_cost_flow は費用を内部で 2 倍するため、
     その後の potential() は不可。
 
     使用例:
