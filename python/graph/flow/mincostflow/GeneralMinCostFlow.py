@@ -7,10 +7,10 @@ from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 from python.graph.topological_sort import topological_sort
 
 
-class MinCostBFlow:
+class GeneralMinCostFlow:
     """流出量 - 流入量 = balance （外部から b が流入）を満たす最小費用流。st 流量も指定できる。
 
-    dag は省略不可。dag=False は一般の有向グラフ、dag=True は DAG 用の解き方（__init__ を参照）。
+    一般グラフは GeneralMinCostFlow(n)、DAG は GeneralMinCostFlow(n, dag=True) で構築する。
     求解は次のいずれか一度のみ。実行不能なら solve は (False, 0)、他は (-1, 0)。
     - solve(): 需給だけを満たして費用最小。(True, 費用)
     - exact_flow(s, t, F): s→t の流量 F ちょうどで費用最小。(F, 費用)
@@ -24,9 +24,15 @@ class MinCostBFlow:
     例: x_v >= 0 は balance <= d_v で、add_balance_range(v, "-inf", d_v)。
 
     使用例:
-        g = MinCostBFlow(2, dag=False)
+        g = GeneralMinCostFlow(2)
         g.add_balance(0, 2)
+        g.add_balance(1, -2)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
+        assert g.solve() == (True, -6)
+
+        g = GeneralMinCostFlow(2, dag=True)
+        g.add_edge(0, 1, lower=1, upper=5, cost=-3)
+        assert g.exact_flow(0, 1, 2) == (2, -6)
     """
 
     class Edge(NamedTuple):
@@ -37,13 +43,12 @@ class MinCostBFlow:
         flow: int
         cost: int
 
-    def __init__(self, n: int, *, dag: bool, dense: bool = False) -> None:
+    def __init__(self, n: int, dense: bool = False, *, dag: bool = False) -> None:
         """n 頂点、全需給 0 で初期化。dense=True は密 Dijkstra を用いる。
 
         dag=False: 非負費用辺は下限、負費用辺は上限まで流した状態を基準にし、負費用辺は反転する。
         負費用辺の容量が必須の増流量に入る。負閉路・自己ループも可。
-        dag=True: 負費用辺も下限から始め、DAG 上の初期ポテンシャルで扱う。負費用辺の容量は増流量に
-        入らないので、負費用辺が多く流す量が少ない問題では大幅に速い（大容量の辺が主な問題では
+        dag=True: 負費用辺も下限から始め、DAG 上の初期ポテンシャルで扱う。負費用辺の上限まで最初に流さずに済むので、負費用辺が多く流す量が少ない問題では大幅に速い（大容量の辺が主な問題では
         dag=False の方が速いこともある）。upper > lower の辺全体が DAG であることを仮定し、
         正容量の負費用辺があるのに閉路があれば solve で AssertionError（負費用の範囲も負費用辺と数える）。
         flow / min_cost_flow は経路によって負費用辺がなくても DAG を assert する。

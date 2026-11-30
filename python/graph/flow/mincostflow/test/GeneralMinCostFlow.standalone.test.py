@@ -3,7 +3,7 @@
 from itertools import product
 from random import Random
 
-from python.graph.flow.mincostflow.MinCostBFlow import MinCostBFlow
+from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
 
 
 def rejects(action):
@@ -37,7 +37,7 @@ def check(n, edges, balance, expected):
     if dag_allowed(n, edges):
         modes += [(dense, True) for dense in (False, True)]
     for dense, dag in modes:
-        g = MinCostBFlow(n, dag=dag, dense=dense)
+        g = GeneralMinCostFlow(n, dag=dag, dense=dense)
         for i, e in enumerate(edges):
             assert g.add_edge(*e) == i
         for v, b in enumerate(balance):
@@ -139,15 +139,15 @@ for _ in range(1000):
     check(n, edges, balance, best[balance])
 
 # dag=True では、正容量の負費用辺があるとき閉路を拒否する。
-g = MinCostBFlow(2, dag=True)
+g = GeneralMinCostFlow(2, dag=True)
 g.add_edge(0, 1, 0, 1, -1)
 g.add_edge(1, 0, 0, 1, 0)
 rejects(g.solve)
-g = MinCostBFlow(1, dag=True)
+g = GeneralMinCostFlow(1, dag=True)
 g.add_edge(0, 0, 0, 1, -1)
 rejects(g.solve)
 # 負費用辺の容量が巨大でも、dag=True では下限分しか補助辺に流さない。
-g = MinCostBFlow(3, dag=True)
+g = GeneralMinCostFlow(3, dag=True)
 g.add_balance(0, 1)
 g.add_balance(2, -1)
 g.add_edge(0, 1, 0, 10**18, -5)
@@ -263,7 +263,7 @@ for _ in range(400):
     if allowed:
         modes += [(dense, True) for dense in (False, True)]
     for dense, dag in modes:
-        g = MinCostBFlow(n, dag=dag, dense=dense)
+        g = GeneralMinCostFlow(n, dag=dag, dense=dense)
         for i, e in enumerate(edges):
             assert g.add_edge(*e) == i
         for v in range(n):
@@ -302,26 +302,26 @@ for _ in range(400):
 assert tested >= 300 and arbitrage >= 10, (tested, arbitrage)
 
 # 範囲の誤指定は拒否する。
-g = MinCostBFlow(2, dag=False)
+g = GeneralMinCostFlow(2, dag=False)
 rejects(lambda: g.add_balance_range(0, 3, 2))
 rejects(lambda: g.add_balance_range(0, "inf", 2))
 rejects(lambda: g.add_balance_range(0, 0, "-inf"))
 # 非有界の判定: 費用が等しい組と、両側無制限の範囲 1 つは許す。同じ頂点に多数の範囲があっても線形時間。
-g = MinCostBFlow(2, dag=False)
+g = GeneralMinCostFlow(2, dag=False)
 g.add_balance_range(0, 0, "inf", 2)
 g.add_balance_range(0, "-inf", 0, 2)
 g.add_balance(1, -3)
 g.add_edge(0, 1, 0, 5, 1)
 assert g.solve() == (True, 9) and g.balance(0) == 3
-g = MinCostBFlow(1, dag=False)
+g = GeneralMinCostFlow(1, dag=False)
 g.add_balance_range(0, "-inf", "inf", -1)
 assert g.solve() == (True, 0)
-g = MinCostBFlow(1, dag=False)
+g = GeneralMinCostFlow(1, dag=False)
 for _ in range(10**5):
     g.add_balance_range(0, "-inf", "inf", 0)
 assert g.solve() == (True, 0)
-g = MinCostBFlow(1, dag=False)
+g = GeneralMinCostFlow(1, dag=False)
 g.add_balance_range(0, 0, "inf", 1)
 g.add_balance_range(0, "-inf", 0, 2)
 rejects(g.solve)
-print("MinCostBFlow range tests:", tested, "feasible comparisons,", arbitrage, "unbounded rejections")
+print("GeneralMinCostFlow range tests:", tested, "feasible comparisons,", arbitrage, "unbounded rejections")

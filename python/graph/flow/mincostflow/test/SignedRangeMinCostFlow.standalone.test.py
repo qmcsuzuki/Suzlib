@@ -3,7 +3,7 @@
 from itertools import product
 from random import Random
 
-from python.graph.flow.mincostflow.MinCostBFlow import MinCostBFlow
+from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
 
 
 rng = Random(421)
@@ -39,7 +39,7 @@ for dag in (False, True):
                     total = cost + sum(a * c for a, (_, _, c) in zip(b, ranges))
                     best[f] = min(total, best.get(f, total))
         for mode in range(4):
-            g = MinCostBFlow(n, dag=dag, dense=bool(case % 2))
+            g = GeneralMinCostFlow(n, dag=dag, dense=bool(case % 2))
             for e in edges:
                 g.add_edge(*e)
             for v, r in enumerate(ranges):
@@ -75,7 +75,7 @@ for dag in (False, True):
                 assert div == [g.balance(v) for v in range(n)]
 
 # 直接経路では元のポテンシャルをそのまま返す。
-g = MinCostBFlow(2, dag=True)
+g = GeneralMinCostFlow(2, dag=True)
 g.add_edge(0, 1, 0, 2, -3)
 assert g.min_cost_flow(0, 1, 1) == (1, -3)
 p = g.potential()
@@ -84,7 +84,7 @@ assert p[1] - p[0] == -3
 # 局所的に費用を減らせても、孤立頂点の需給は満たせない。
 for dag in (False, True):
     for method in ("exact_flow", "flow", "min_cost_flow"):
-        g = MinCostBFlow(3, dag=dag)
+        g = GeneralMinCostFlow(3, dag=dag)
         g.add_balance(2, 1)
         g.add_balance_range(0, 0, "inf", 0)
         g.add_balance_range(0, "-inf", 0, 1)
@@ -171,7 +171,7 @@ for dag in (False, True):
         if unbounded:
             # 流量を固定する solve / exact_flow で確かめる。
             for mode in range(2):
-                g = MinCostBFlow(n, dag=dag)
+                g = GeneralMinCostFlow(n, dag=dag)
                 for e in edges:
                     g.add_edge(*e)
                 for v, b in enumerate(fixed):
@@ -191,7 +191,7 @@ for dag in (False, True):
         for mode in range(4):
             if free and mode:
                 if limit is None and mode >= 2:
-                    g = MinCostBFlow(n, dag=dag)
+                    g = GeneralMinCostFlow(n, dag=dag)
                     for v, rs in enumerate(ranges):
                         for r in rs:
                             g.add_balance_range(v, *r)
@@ -202,7 +202,7 @@ for dag in (False, True):
                     else:
                         raise AssertionError("unbounded st-flow must be rejected")
                 continue
-            g = MinCostBFlow(n, dag=dag, dense=bool(case % 3 == 0))
+            g = GeneralMinCostFlow(n, dag=dag, dense=bool(case % 3 == 0))
             for e in edges:
                 g.add_edge(*e)
             for v, b in enumerate(fixed):
