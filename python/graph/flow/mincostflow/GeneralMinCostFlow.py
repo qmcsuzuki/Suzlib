@@ -21,8 +21,7 @@ class GeneralMinCostFlow(MinCostBFlow):
     計算量は MinCostBFlow.solve 1 回分（D に F や limit が加わる）。
     DAG で区間需給がない場合の flow はダミー辺を用いて MCF 1 回で解く。
     BFlow を使う経路では、先に実行可能性判定と流量最大化で最大流を高々 2 回求める。
-    min_cost_flow は費用を内部で 2 倍するため、
-    その後の potential() は不可。
+    potential() は各求解の成功後に元辺の費用に対するポテンシャルを返す。
 
     使用例:
         g = GeneralMinCostFlow(3)
@@ -37,9 +36,10 @@ class GeneralMinCostFlow(MinCostBFlow):
         self._scaled = False
 
     def potential(self) -> list[int]:
-        """MinCostBFlow.potential と同じ。min_cost_flow の後は不可。"""
-        assert not self._scaled, "potential() is unavailable after min_cost_flow()"
-        return super().potential()
+        """元辺の各残余辺で縮約費用が非負となる整数ポテンシャルを返す。"""
+        p = super().potential()
+        # p[v] <= p[u] + 2*c の両辺を 2 で割り、床を取る。
+        return [x // 2 for x in p] if self._scaled else p
 
     def min_cost_bflow(self) -> tuple[bool, int]:
         """指定した需給だけで最小費用を求める。"""
@@ -117,7 +117,6 @@ class GeneralMinCostFlow(MinCostBFlow):
     def min_cost_flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """0 以上 limit 以下の流量も選んで費用最小。同費用なら流量最小。"""
         limit = self._terminals(s, t, flow_limit)
-        self._scaled = True
         if self._plain_st():
             # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
             return self._direct_st(s, t, limit, True)
@@ -125,6 +124,7 @@ class GeneralMinCostFlow(MinCostBFlow):
         # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
         # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
         # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。
+        self._scaled = True
         self._scale_costs(2)
         return self._dummy_flow(s, t, limit, 1, 2)
 

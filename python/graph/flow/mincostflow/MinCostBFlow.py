@@ -22,10 +22,11 @@ class MinCostBFlow:
     補助始点・終点間の MCFGraph で満たす。初期残余費用は全て非負。
     変換後の流量 x から、非負費用辺は lower+x、負費用辺は upper-x と復元。
 
-    n 頂点 m 辺、変換後の総供給量 D、増流回数 A<=D として、
+    n 頂点、元辺数と登録した区間数の和を m、全段階の増流回数を A として、
     構築 O(n+m)、solve は sparse で O(n+m+(A+1)*(n+m+1)*log(n+m+2))、
     dense で O(n+m+(A+1)*((n+1)**2+m))。空間 O(n+m)。
-    D は「指定した需給 + 基準状態の流量による需給」の正の部分の和。
+    固定需給への変換後の総供給量を D とすると、必須需給を満たす段階の増流は高々 D 回。
+    DAG 版で任意増流を行う場合、その回数も A に加える。
     負費用辺の upper は基準状態の需給を通じて D に影響する。
     巨大容量でも1回でまとめて増流する場合はあるが、scaling は行わない。
     DAG 上で負費用辺の容量を D に入れたくない場合は DAGMinCostFlow を使う。
@@ -37,7 +38,7 @@ class MinCostBFlow:
     費用付き範囲を含む場合、範囲は補助頂点 z からの辺 z→v（容量 hi-lo、費用 cost）で表す。無制限側は頂点ごとの値
     M_v = 2*(v に入る辺と出る辺の上限の和) + |v の固定の需給| + (v の範囲の有限な端点の絶対値の和)
     で置き換える（最適解を変えない十分大きい値）。同じ頂点で、hi="inf" の範囲の費用が
-    別の lo="-inf" の範囲の費用より小さいと費用が下に非有界なので、solve で AssertionError。
+    別の lo="-inf" の範囲の費用より小さいと費用が下に非有界なので、実行可能解があれば solve で AssertionError。
     cost < 0 の範囲は上限まで流した状態を基準にするため、その幅が D に入る。
     add_balance / get_edge は O(1)、add_edge は償却 O(1)、edges は O(m)。
 
@@ -164,6 +165,7 @@ class MinCostBFlow:
         g = self._graph
         need = self._balance.copy()
         initial_cost = self._initial_cost
+        unbounded_direction = False
         optional = None
         if self._ranges and all(c == 0 for _, _, _, c in self._ranges):
             optional = self._signed_ranges(need)
@@ -190,9 +192,10 @@ class MinCostBFlow:
                         min_up[v] = cost
                 else:
                     bound[v] += abs(hi)
-            for v in range(n):
-                assert min_up[v] is None or max_down[v] is None or min_up[v] >= max_down[v], \
-                    "unbounded: an 'inf' range is cheaper than another '-inf' range at the same vertex"
+            unbounded_direction = any(
+                up is not None and down is not None and up < down
+                for up, down in zip(min_up, max_down)
+            )
             z = g.add_vertex()
             need += [0, 0, 0]
             for v, lo, hi, cost in self._ranges:
@@ -224,6 +227,8 @@ class MinCostBFlow:
         sent, cost = g.flow(source, sink, required)
         if sent != required:
             return False, 0
+        if unbounded_direction:
+            raise AssertionError("unbounded: opposing balance ranges allow unlimited cost reduction")
         # 全必須辺が飽和し、source は出られず sink には入れない。
         # したがって端点を変えても必須需給は保存される。
         if optional and self._dag_mode and any(c < 0 and l < h for _, _, l, h, c in self._edges):
