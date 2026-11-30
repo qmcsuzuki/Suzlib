@@ -10,8 +10,8 @@ class GeneralMinCostFlow(MinCostBFlow):
 
     元辺の流出量−流入量は b + F(e_s-e_t)。balance(v) は元辺の流出量−流入量。
     辺・需給の登録と解の取得（get_edge / edges / balance）は MinCostBFlow と共通。
-    求解は次のいずれか一度のみ。実行不能なら min_cost_bflow は (False, 0)、他は (-1, 0)。
-    - min_cost_bflow(): F=0 で費用最小。(実行可能か, 費用)
+    求解は次のいずれか一度のみ。実行不能なら solve は (False, 0)、他は (-1, 0)。
+    - solve(): F=0 で費用最小（MinCostBFlow.solve）。(実行可能か, 費用)
     - exact_flow(s, t, F): 流量 F ちょうどで費用最小。(F, 費用)
     - flow(s, t, limit): 流量 limit 以下で最大、その中で費用最小。(流量, 費用)
     - min_cost_flow(s, t, limit): 流量 limit 以下で費用最小、同費用なら流量最小。(流量, 費用)
@@ -40,10 +40,6 @@ class GeneralMinCostFlow(MinCostBFlow):
         p = super().potential()
         # p[v] <= p[u] + 2*c の両辺を 2 で割り、床を取る。
         return [x // 2 for x in p] if self._scaled else p
-
-    def min_cost_bflow(self) -> tuple[bool, int]:
-        """指定した需給だけで最小費用を求める。"""
-        return self.solve()
 
     def exact_flow(self, s: int, t: int, flow: int) -> tuple[int, int]:
         """指定流量ちょうどで費用を最小化する。"""
