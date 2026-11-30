@@ -35,6 +35,15 @@ class MultiLabelMinCutOptimization:
         assert 1 <= a < self._count(i)
         return self._start[i] + a - 1
 
+    def _ge(self, i: int, a: int) -> tuple[bool | None, int]:
+        """x_i >= a を (定数, 閾値変数) で返す。定数が None のときだけ閾値変数を使う。"""
+        k = self._count(i)
+        if a <= 0:
+            return True, -1
+        if a >= k:
+            return False, -1
+        return None, self._threshold(i, a)
+
     def add_constant(self, cost: int) -> None:
         """定数項を加える。"""
         self._cut.add_constant(cost)
@@ -63,12 +72,37 @@ class MultiLabelMinCutOptimization:
             prev = cost
 
     def add_penalty_ge_lt(self, i: int, a: int, j: int, b: int, cost: int) -> None:
-        """x_i >= a かつ x_j < b のとき cost >= 0 を加える。1 <= a < k_i, 1 <= b < k_j。"""
-        self._cut.add_penalty(self._threshold(i, a), self._threshold(j, b), cost)
+        """x_i >= a かつ x_j < b のとき cost >= 0 を加える。a, b は任意の整数。"""
+        assert cost >= 0
+        p, u = self._ge(i, a)
+        q, v = self._ge(j, b)  # x_j < b は x_j >= b の否定
+        if p is False or q is True:
+            return
+        if p is None and q is None:
+            self._cut.add_penalty(u, v, cost)
+        elif p is None:
+            self._cut.add_unary_cost(u, 0, cost)
+        elif q is None:
+            self._cut.add_unary_cost(v, cost, 0)
+        else:
+            self.add_constant(cost)
 
     def add_if_ge_then_ge(self, i: int, a: int, j: int, b: int) -> None:
-        """x_i >= a なら x_j >= b を強制する。1 <= a < k_i, 1 <= b < k_j。"""
-        self._cut.add_implication(self._threshold(i, a), self._threshold(j, b), True)
+        """x_i >= a なら x_j >= b を強制する。a, b は任意の整数。
+        前提が常に真で結論が常に偽なら、単独で実行不能なので ValueError。
+        """
+        p, u = self._ge(i, a)
+        q, v = self._ge(j, b)
+        if p is False or q is True:
+            return
+        if p is True and q is False:
+            raise ValueError("infeasible implication")
+        if p is None and q is None:
+            self._cut.add_implication(u, v, True)
+        elif p is None:
+            self._cut.force(u, False)
+        else:
+            self._cut.force(v, True)
 
     def add_ge(self, i: int, j: int, d: int = 0) -> None:
         """x_i >= x_j + d を強制する。単独で実行不能なら ValueError。O(min(k_i, k_j))。"""

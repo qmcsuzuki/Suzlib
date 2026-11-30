@@ -50,13 +50,14 @@ def add_random_term(rng, g, ks, terms):
         g.add_unary(i, costs)
         terms.append(lambda x: INF if costs[x[i]] == "inf" else costs[x[i]])
     elif typ in ("ge_lt", "if_ge"):
-        if ks[i] < 2 or ks[j] < 2:
-            return
-        a, b = rng.randrange(1, ks[i]), rng.randrange(1, ks[j])
+        # 値域外の閾値も含める。
+        a, b = rng.randint(-1, ks[i] + 1), rng.randint(-1, ks[j] + 1)
         if typ == "ge_lt":
             w = rng.randint(0, 4)
             g.add_penalty_ge_lt(i, a, j, b, w)
             terms.append(lambda x: w if x[i] >= a and x[j] < b else 0)
+        elif a <= 0 and b >= ks[j]:
+            rejects(lambda: g.add_if_ge_then_ge(i, a, j, b))
         else:
             g.add_if_ge_then_ge(i, a, j, b)
             terms.append(lambda x: INF if x[i] >= a and x[j] < b else 0)
@@ -172,6 +173,28 @@ for ks in ([1, 1], [1, 3], [2, 3]):
                     return -5 * all(flags) if kind < 2 else 5 * any(flags)
                 cost, x = g.solve()
                 assert cost == evaluate(x) == min(evaluate(y) for y in product(*map(range, ks)))
+
+# 2 変数の条件の値域外の閾値を全探索で検査する（同じ変数どうしも含む）。
+for ks in ([1, 1], [1, 3], [2, 3]):
+    for i, j in product(range(2), repeat=2):
+        for a, b in product(range(-1, ks[i] + 2), range(-1, ks[j] + 2)):
+            for kind in range(2):
+                g = MultiLabelMinCutOptimization(ks)
+                if kind == 0:
+                    g.add_penalty_ge_lt(i, a, j, b, 5)
+                    evaluate = lambda x: 5 * (x[i] >= a and x[j] < b)
+                elif a <= 0 and b >= ks[j]:
+                    rejects(lambda: g.add_if_ge_then_ge(i, a, j, b))
+                    continue
+                else:
+                    g.add_if_ge_then_ge(i, a, j, b)
+                    evaluate = lambda x: INF if x[i] >= a and x[j] < b else 0
+                best = min(evaluate(y) for y in product(*map(range, ks)))
+                if best == INF:
+                    rejects(g.solve)
+                    continue
+                cost, x = g.solve()
+                assert cost == evaluate(x) == best, (ks, i, j, a, b, kind, cost, x, best)
 
 # 階段状でない "inf" は拒否する。
 g = MultiLabelMinCutOptimization([2, 2])
