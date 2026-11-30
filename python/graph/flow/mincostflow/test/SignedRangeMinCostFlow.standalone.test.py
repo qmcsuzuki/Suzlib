@@ -3,19 +3,18 @@
 from itertools import product
 from random import Random
 
-from python.graph.flow.mincostflow.DAGMinCostFlow import DAGMinCostFlow
-from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
+from python.graph.flow.mincostflow.MinCostBFlow import MinCostBFlow
 
 
 rng = Random(421)
-for cls in (GeneralMinCostFlow, DAGMinCostFlow):
+for dag in (False, True):
     for case in range(500):
         n = rng.randrange(2, 5)
         s, t = rng.sample(range(n), 2)
         edges = []
         for _ in range(rng.randrange(6)):
             u, v = rng.sample(range(n), 2)
-            if cls is DAGMinCostFlow and u > v:
+            if dag and u > v:
                 u, v = v, u
             hi = rng.randrange(4)
             edges.append((u, v, rng.randrange(hi + 1), hi, rng.randint(-3, 3)))
@@ -40,7 +39,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                     total = cost + sum(a * c for a, (_, _, c) in zip(b, ranges))
                     best[f] = min(total, best.get(f, total))
         for mode in range(4):
-            g = cls(n, dense=bool(case % 2))
+            g = MinCostBFlow(n, dag=dag, dense=bool(case % 2))
             for e in edges:
                 g.add_edge(*e)
             for v, r in enumerate(ranges):
@@ -76,16 +75,16 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                 assert div == [g.balance(v) for v in range(n)]
 
 # 直接経路では元のポテンシャルをそのまま返す。
-g = DAGMinCostFlow(2)
+g = MinCostBFlow(2, dag=True)
 g.add_edge(0, 1, 0, 2, -3)
 assert g.min_cost_flow(0, 1, 1) == (1, -3)
 p = g.potential()
 assert p[1] - p[0] == -3
 
 # 局所的に費用を減らせても、孤立頂点の需給は満たせない。
-for cls in (GeneralMinCostFlow, DAGMinCostFlow):
+for dag in (False, True):
     for method in ("exact_flow", "flow", "min_cost_flow"):
-        g = cls(3)
+        g = MinCostBFlow(3, dag=dag)
         g.add_balance(2, 1)
         g.add_balance_range(0, 0, "inf", 0)
         g.add_balance_range(0, "-inf", 0, 1)
@@ -119,14 +118,14 @@ def split_cost(R, rs, feasible_only=False):
 rng = Random(1130)
 tested = 0
 unbounded_tested = 0
-for cls in (GeneralMinCostFlow, DAGMinCostFlow):
+for dag in (False, True):
     for case in range(600):
         n = rng.randrange(2, 5)
         s, t = rng.sample(range(n), 2)
         edges = []
         for _ in range(rng.randrange(5)):
             u, v = rng.sample(range(n), 2)
-            if cls is DAGMinCostFlow and u > v:
+            if dag and u > v:
                 u, v = v, u
             hi = rng.randrange(4)
             lo = rng.randrange(hi + 1) if rng.random() < .5 else 0
@@ -172,7 +171,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
         if unbounded:
             # 流量を固定する solve / exact_flow で確かめる。
             for mode in range(2):
-                g = cls(n)
+                g = MinCostBFlow(n, dag=dag)
                 for e in edges:
                     g.add_edge(*e)
                 for v, b in enumerate(fixed):
@@ -192,7 +191,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
         for mode in range(4):
             if free and mode:
                 if limit is None and mode >= 2:
-                    g = cls(n)
+                    g = MinCostBFlow(n, dag=dag)
                     for v, rs in enumerate(ranges):
                         for r in rs:
                             g.add_balance_range(v, *r)
@@ -203,7 +202,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                     else:
                         raise AssertionError("unbounded st-flow must be rejected")
                 continue
-            g = cls(n, dense=bool(case % 3 == 0))
+            g = MinCostBFlow(n, dag=dag, dense=bool(case % 3 == 0))
             for e in edges:
                 g.add_edge(*e)
             for v, b in enumerate(fixed):
