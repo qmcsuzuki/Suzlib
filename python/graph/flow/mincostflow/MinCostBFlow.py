@@ -1,4 +1,4 @@
-# competitive-verifier: TITLE 上下限・需給付き最小費用フロー
+# competitive-verifier: TITLE 上下限・需給付き最小費用流
 
 from typing import NamedTuple
 
@@ -6,57 +6,12 @@ from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 
 
 class MinCostBFlow:
-    """一般の有向グラフ上の、流出量 - 流入量 = balance を満たす最小費用流。
-
-    正の balance は供給、負は需要。容量・需給・費用は整数。
-    各辺は 0 <= lower <= flow <= upper、upper は有限。負費用・負閉路・
-    自己ループ・多重辺を許す。全頂点の balance が0なら最小費用循環流。
-    add_balance_range で需給を範囲 [lo, hi]（"-inf" / "inf" 可）と単位費用 cost で
-    指定できる（範囲は和をとり、費用の異なる範囲を重ねると需給の区分線形凸費用になる）。
-    add_balance / add_balance_range / add_edge は solve 前のみ。solve は成否によらず1回限定で、
-    成功時 (True, 最小費用)、実行不能時 (False, 0) を返す。
-    get_edge / edges は成功後のみ。元の辺を追加順に、元の向き・費用で返す。
-
-    非負費用辺は下限、負費用辺は上限まで流した状態を
-    基準にする。負費用辺は逆向き・費用 -cost の辺に置き換え、残りの需給を
-    補助始点・終点間の MCFGraph で満たす。初期残余費用は全て非負。
-    変換後の流量 x から、非負費用辺は lower+x、負費用辺は upper-x と復元。
-
-    n 頂点、元辺数と登録した区間数の和を m、全段階の増流回数を A として、
-    構築 O(n+m)、solve は sparse で O(n+m+(A+1)*(n+m+1)*log(n+m+2))、
-    dense で O(n+m+(A+1)*((n+1)**2+m))。空間 O(n+m)。
-    固定需給への変換後の総供給量を D とすると、必須需給を満たす段階の増流は高々 D 回。
-    DAG 版で任意増流を行う場合、その回数も A に加える。
-    負費用辺の upper は基準状態の需給を通じて D に影響する。
-    巨大容量でも1回でまとめて増流する場合はあるが、scaling は行わない。
-    DAG 上で負費用辺の容量を D に入れたくない場合は DAGMinCostFlow を使う。
-
-    費用ゼロの範囲だけなら、頂点ごとに合算し、基準流量による補正後に正負で分割する。
-    変換後の費用が非負なので、必須需給を満たせば任意の供給・需要を増やしても費用は減らない
-    （余分な供給から余分な需要へのパスを除けばよい）。DAGMinCostFlow では負費用辺が残るので、
-    その後に負費用の任意増流を行う。
-    費用付き範囲を含む場合、範囲は補助頂点 z からの辺 z→v（容量 hi-lo、費用 cost）で表す。無制限側は頂点ごとの値
-    M_v = 2*(v に入る辺と出る辺の上限の和) + |v の固定の需給| + (v の範囲の有限な端点の絶対値の和)
-    で置き換える（最適解を変えない十分大きい値）。同じ頂点で、hi="inf" の範囲の費用が
-    別の lo="-inf" の範囲の費用より小さいと費用が下に非有界なので、実行可能解があれば solve で AssertionError。
-    cost < 0 の範囲は上限まで流した状態を基準にするため、その幅が D に入る。
-    add_balance / get_edge は O(1)、add_edge は償却 O(1)、edges は O(m)。
+    """一般の有向グラフ上の、流出量 - 流入量 = balance （外部から b が流入）を満たす最小費用流。
 
     使用例:
         g = MinCostBFlow(2)
         g.add_balance(0, 2)
-        g.add_balance(1, -2)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
-        assert g.solve() == (True, -6)
-        assert g.get_edge(0).flow == 2
-
-        # 頂点 0 は 3 単位まで費用 1、それを超えると費用 5 で供給できる。
-        g = MinCostBFlow(2)
-        g.add_balance_range(0, 0, 3, cost=1)
-        g.add_balance_range(0, 0, "inf", cost=5)
-        g.add_balance(1, -4)
-        g.add_edge(0, 1, lower=0, upper=10, cost=0)
-        assert g.solve() == (True, 8) and g.balance(0) == 4
     """
 
     _dag_mode = False
