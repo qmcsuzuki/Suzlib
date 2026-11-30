@@ -66,7 +66,27 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                 assert cost == best[f] == expected
                 div = [0] * n
                 assert len(g.edges()) == len(edges)
+                p = g.potential()
                 for e in g.edges():
+                    rc = e.cost + p[e.src] - p[e.dst]
+                    assert e.flow == e.upper or rc >= 0
+                    assert e.flow == e.lower or rc <= 0
                     div[e.src] += e.flow
                     div[e.dst] -= e.flow
                 assert div == [g.balance(v) for v in range(n)]
+
+# 直接経路では元のポテンシャルをそのまま返す。
+g = DAGMinCostFlow(2)
+g.add_edge(0, 1, 0, 2, -3)
+assert g.min_cost_flow(0, 1, 1) == (1, -3)
+p = g.potential()
+assert p[1] - p[0] == -3
+
+# 局所的に費用を減らせても、孤立頂点の需給は満たせない。
+for cls in (GeneralMinCostFlow, DAGMinCostFlow):
+    for method in ("exact_flow", "flow", "min_cost_flow"):
+        g = cls(3)
+        g.add_balance(2, 1)
+        g.add_balance_range(0, 0, "inf", 0)
+        g.add_balance_range(0, "-inf", 0, 1)
+        assert getattr(g, method)(0, 1, 0) == (-1, 0)

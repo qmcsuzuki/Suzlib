@@ -245,19 +245,18 @@ for _ in range(400):
     window = 3 * sum(e[3] for e in edges) + sum(abs(x) for x in exact) + 12
     costs = [{} for _ in range(n)]
     expected = None
-    if not unbounded:
-        for key, c in best.items():
-            total = c
-            for v in range(n):
-                y = key[v] - exact[v]
-                if y not in costs[v]:
-                    costs[v][y] = range_cost(ranges[v], y, window)
-                if costs[v][y] is None:
-                    break
-                total += costs[v][y]
-            else:
-                if expected is None or total < expected:
-                    expected = total
+    for key, c in best.items():
+        total = c
+        for v in range(n):
+            y = key[v] - exact[v]
+            if y not in costs[v]:
+                costs[v][y] = range_cost(ranges[v], y, window)
+            if costs[v][y] is None:
+                break
+            total += costs[v][y]
+        else:
+            if expected is None or total < expected:
+                expected = total
     # DAGMinCostFlow では幅が正の負費用の範囲も負費用辺として数え、元の正容量の辺が DAG であることを要する。
     negative_range = any(c < 0 and not (isinstance(lo, int) and lo == hi) for rs in ranges for lo, hi, c in rs)
     allowed = dag_allowed(n, edges) and (not negative_range or acyclic(n, edges))
@@ -273,7 +272,7 @@ for _ in range(400):
             for lo, hi, c in ranges[v]:
                 g.add_balance_range(v, lo, hi, c)
         rejects(lambda: g.balance(0))
-        if unbounded:
+        if unbounded and expected is not None:
             rejects(g.solve)
             arbitrage += 1
             continue
