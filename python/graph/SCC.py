@@ -6,6 +6,9 @@ def find_SCC(g):
     グラフ g の SCC、各頂点の SCC 番号、縮約 DAG を返す。
     SCC 番号はトポロジカル順で、縮約 DAG の多重辺は除く。
     Gabow の path-based SCC algorithm を用いる。
+
+    使用例:
+    groups, comp, dag = find_SCC(g) # SCCの頂点群、所属グループ番号、圧縮された dag
     """
     n = len(g)
 
