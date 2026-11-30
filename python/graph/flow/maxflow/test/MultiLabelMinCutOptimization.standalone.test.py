@@ -102,8 +102,7 @@ def add_random_term(rng, g, ks, terms):
         conditions = []
         for _ in range(rng.randint(0, 3)):
             v = rng.randrange(n)
-            if ks[v] >= 2:
-                conditions.append((v, rng.randrange(1, ks[v])))
+            conditions.append((v, rng.randint(-1, ks[v] + 1)))
         amount = rng.randint(0, 4)
         kind = rng.randrange(4)
         if kind == 0:
@@ -157,6 +156,22 @@ g.add_unary(0, [3])
 g.add_abs_diff(0, 1, 5)
 g.add_ge(0, 1)
 assert g.solve() == (3, [0, 0])
+
+# グループ条件の値域外の閾値と空リストを全探索で検査する。
+for ks in ([1, 1], [1, 3], [2, 3]):
+    for a, b in product(range(-1, ks[0] + 2), range(-1, ks[1] + 2)):
+        for conditions in ([], [(0, a)], [(1, b)], [(0, a), (1, b)]):
+            for kind in range(4):
+                g = MultiLabelMinCutOptimization(ks)
+                methods = (g.add_reward_all_ge, g.add_reward_all_lt,
+                           g.add_penalty_any_ge, g.add_penalty_any_lt)
+                methods[kind](conditions, 5)
+                def evaluate(x):
+                    flags = [x[v] >= t if kind % 2 == 0 else x[v] < t
+                             for v, t in conditions]
+                    return -5 * all(flags) if kind < 2 else 5 * any(flags)
+                cost, x = g.solve()
+                assert cost == evaluate(x) == min(evaluate(y) for y in product(*map(range, ks)))
 
 # 階段状でない "inf" は拒否する。
 g = MultiLabelMinCutOptimization([2, 2])
