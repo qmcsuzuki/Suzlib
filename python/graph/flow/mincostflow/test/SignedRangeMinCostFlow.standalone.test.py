@@ -46,7 +46,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
             for v, r in enumerate(ranges):
                 g.add_balance_range(v, *r)
             if mode == 0:
-                ok, cost = g.min_cost_bflow()
+                ok, cost = g.solve()
                 f = 0 if ok else -1
                 expected = best.get(0)
             elif mode == 1:
@@ -170,7 +170,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                     best[f] = min(total, best.get(f, total))
         limit = None if rng.random() < .5 else rng.randrange(5)
         if unbounded:
-            # 流量を固定する min_cost_bflow / exact_flow で確かめる。
+            # 流量を固定する solve / exact_flow で確かめる。
             for mode in range(2):
                 g = cls(n)
                 for e in edges:
@@ -182,7 +182,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                         g.add_balance_range(v, *r)
                 f = 0 if mode == 0 else limit or 0
                 try:
-                    result = g.min_cost_bflow() if mode == 0 else g.exact_flow(s, t, f)
+                    result = g.solve() if mode == 0 else g.exact_flow(s, t, f)
                 except AssertionError:
                     result = "unbounded"
                 assert result == ("unbounded" if f in best else (False, 0) if mode == 0 else (-1, 0)), \
@@ -213,7 +213,7 @@ for cls in (GeneralMinCostFlow, DAGMinCostFlow):
                     g.add_balance_range(v, *r)
             table = {f: c for f, c in best.items() if limit is None or f <= limit}
             if mode == 0:
-                ok, cost = g.min_cost_bflow()
+                ok, cost = g.solve()
                 f = 0 if ok else -1
                 expected = best.get(0)
             elif mode == 1:
