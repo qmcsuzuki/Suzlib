@@ -8,6 +8,10 @@ from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 class MinCostBFlow:
     """一般の有向グラフ上の、流出量 - 流入量 = balance （外部から b が流入）を満たす最小費用流。
 
+    頂点の値 x_v = d_v + 流入 - 流出 に条件があるときは、balance = 流出 - 流入 で書き直す。
+    x_v = d_v - balance なので、lo <= x_v <= hi は add_balance_range(v, d_v - hi, d_v - lo)。
+    例: x_v >= 0 は balance <= d_v で、add_balance_range(v, "-inf", d_v)。
+
     使用例:
         g = MinCostBFlow(2)
         g.add_balance(0, 2)
