@@ -123,21 +123,45 @@ class MultiLabelMinCutOptimization:
         # 行 a は g(a), g(a-1), ..., g(a-cols+1)。
         self.add_pairwise(i, j, [values[a:a + cols][::-1] for a in range(rows)])
 
+    def _add_group(self, conditions, amount, ge, reward):
+        assert amount >= 0
+        indices = []
+        decisive = False
+        for i, a in conditions:
+            k = self._count(i)
+            if 1 <= a < k:
+                indices.append(self._threshold(i, a))
+            else:
+                truth = a <= 0 if ge else a >= k
+                if truth != reward:
+                    decisive = True
+        if decisive:
+            self.add_constant(0 if reward else amount)
+        elif reward:
+            if ge:
+                self._cut.add_reward_all_true(indices, amount)
+            else:
+                self._cut.add_reward_all_false(indices, amount)
+        elif ge:
+            self._cut.add_penalty_any_true(indices, amount)
+        else:
+            self._cut.add_penalty_any_false(indices, amount)
+
     def add_reward_all_ge(self, conditions: list[tuple[int, int]], reward: int) -> None:
-        """(i, a) の条件がすべて x_i >= a なら報酬を与える。1 <= a < k_i。"""
-        self._cut.add_reward_all_true([self._threshold(i, a) for i, a in conditions], reward)
+        """(i, a) の条件がすべて x_i >= a なら報酬を与える。a は任意の整数。"""
+        self._add_group(conditions, reward, True, True)
 
     def add_reward_all_lt(self, conditions: list[tuple[int, int]], reward: int) -> None:
-        """(i, a) の条件がすべて x_i < a なら報酬を与える。1 <= a < k_i。"""
-        self._cut.add_reward_all_false([self._threshold(i, a) for i, a in conditions], reward)
+        """(i, a) の条件がすべて x_i < a なら報酬を与える。a は任意の整数。"""
+        self._add_group(conditions, reward, False, True)
 
     def add_penalty_any_ge(self, conditions: list[tuple[int, int]], cost: int) -> None:
-        """(i, a) の条件がいずれかが x_i >= a ならペナルティを与える。1 <= a < k_i。"""
-        self._cut.add_penalty_any_true([self._threshold(i, a) for i, a in conditions], cost)
+        """(i, a) の条件がいずれかが x_i >= a ならペナルティを与える。a は任意の整数。"""
+        self._add_group(conditions, cost, True, False)
 
     def add_penalty_any_lt(self, conditions: list[tuple[int, int]], cost: int) -> None:
-        """(i, a) の条件がいずれかが x_i < a ならペナルティを与える。1 <= a < k_i。"""
-        self._cut.add_penalty_any_false([self._threshold(i, a) for i, a in conditions], cost)
+        """(i, a) の条件がいずれかが x_i < a ならペナルティを与える。a は任意の整数。"""
+        self._add_group(conditions, cost, False, False)
 
     def add_pairwise(self, i: int, j: int, costs: list[list[int | Literal["inf"]]]) -> None:
         """costs[x_i][x_j] を加える。i == j では対角成分だけを使う。
