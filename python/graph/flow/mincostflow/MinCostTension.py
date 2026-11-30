@@ -17,7 +17,7 @@ class MinCostTension:
     def __init__(self, n: int) -> None:
         # 双対辺は上下限の両方や abs で閉路になる。DAG の場合も実測では
         # dag=True より一般版の方が速いことが多いので、常に一般版を使う。
-        self._flow = GeneralMinCostFlow(n)
+        self._flow = GeneralMinCostFlow(n, dag=False)
         self._balance = [0] * n
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0

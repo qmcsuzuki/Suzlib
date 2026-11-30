@@ -10,7 +10,7 @@ from python.graph.topological_sort import topological_sort
 class GeneralMinCostFlow:
     """流出量 - 流入量 = balance （外部から b が流入）を満たす最小費用流。st 流量も指定できる。
 
-    一般グラフは GeneralMinCostFlow(n)、DAG は GeneralMinCostFlow(n, dag=True) で構築する。
+    一般グラフは GeneralMinCostFlow(n, dag=False)、DAG は GeneralMinCostFlow(n, dag=True) で構築する。
     求解は次のいずれか一度のみ。実行不能なら solve は (False, 0)、他は (-1, 0)。
     - solve(): 需給だけを満たして費用最小。(True, 費用)
     - exact_flow(s, t, F): s→t の流量 F ちょうどで費用最小。(F, 費用)
@@ -24,7 +24,7 @@ class GeneralMinCostFlow:
     例: x_v >= 0 は balance <= d_v で、add_balance_range(v, "-inf", d_v)。
 
     使用例:
-        g = GeneralMinCostFlow(2)
+        g = GeneralMinCostFlow(2, dag=False)
         g.add_balance(0, 2)
         g.add_balance(1, -2)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
@@ -43,7 +43,7 @@ class GeneralMinCostFlow:
         flow: int
         cost: int
 
-    def __init__(self, n: int, dense: bool = False, *, dag: bool = False) -> None:
+    def __init__(self, n: int, dense: bool = False, *, dag: bool) -> None:
         """n 頂点、全需給 0 で初期化。dense=True は密 Dijkstra を用いる。
 
         dag=False: 非負費用辺は下限、負費用辺は上限まで流した状態を基準にし、負費用辺は反転する。
