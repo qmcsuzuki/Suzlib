@@ -13,7 +13,7 @@ class GeneralMinCostFlow:
     一般グラフは GeneralMinCostFlow(n, dag=False)、DAG は GeneralMinCostFlow(n, dag=True) で構築する。
     求解は次のいずれか一度のみ。実行不能なら solve は (False, 0)、他は (-1, 0)。
     - solve(): 需給だけを満たして費用最小。(True, 費用)
-    - exact_flow(s, t, F): s→t の流量 F ちょうどで費用最小。(F, 費用)
+    - exact_flow(s, t, F): s→t の流量 F ちょうどで費用最小。F が分かっていれば効率的 (F, 費用)
     - flow(s, t, limit=None): 流量 limit 以下で最大、その中で費用最小。(流量, 費用)
     - min_cost_flow(s, t, limit=None): 流量 limit 以下で費用最小、同費用なら流量最小。(流量, 費用)
     st 系では元辺の流出量 - 流入量 = balance + F(e_s - e_t)。limit を省略すると s, t の需給と
