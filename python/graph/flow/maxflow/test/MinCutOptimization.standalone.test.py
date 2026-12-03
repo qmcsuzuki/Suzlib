@@ -264,6 +264,26 @@ if __name__ == "__main__":
         'add_reward_all_false', 'add_reward_all_true',
         'add_penalty_any_false', 'add_penalty_any_true',
     ]
+    # 重複除去後のサイズが 2 以下なら補助頂点を使わない。
+    # 各割り当てを固定して、最適値だけでなくコスト表全体を検査する。
+    for kind, method in enumerate(group_methods):
+        for indices in ([], [0], [0, 0], [0, 1], [1, 0], [0, 1, 0],
+                        [0, 1, 2], [0, 1, 2, 0]):
+            for amount in (0, 5):
+                for x in product([False, True], repeat=3):
+                    opt = MinCutOptimization(3)
+                    getattr(opt, method)(indices, amount)
+                    expected_aux = int(amount > 0 and len(set(indices)) >= 3)
+                    assert len(opt._graph.residual_graph()) == 5 + expected_aux
+                    for i, value in enumerate(x):
+                        opt.force(i, value)
+                    flags = [x[i] for i in indices]
+                    expected = (-amount * all(not v for v in flags),
+                                -amount * all(flags),
+                                amount * any(not v for v in flags),
+                                amount * any(flags))[kind]
+                    assert opt.solve() == (expected, list(x))
+
     for _ in range(1000):
         n = rng.randrange(7)
         opt = MinCutOptimization(n)
