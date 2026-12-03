@@ -178,17 +178,23 @@ for ks in ([1, 1], [1, 3], [2, 3]):
 for ks in ([1, 1], [1, 3], [2, 3]):
     for i, j in product(range(2), repeat=2):
         for a, b in product(range(-1, ks[i] + 2), range(-1, ks[j] + 2)):
-            for kind in range(2):
+            for kind in range(3):
                 g = MultiLabelMinCutOptimization(ks)
                 if kind == 0:
                     g.add_penalty_ge_lt(i, a, j, b, 5)
                     evaluate = lambda x: 5 * (x[i] >= a and x[j] < b)
-                elif a <= 0 and b >= ks[j]:
+                elif kind == 1 and a <= 0 and b >= ks[j]:
                     rejects(lambda: g.add_if_ge_then_ge(i, a, j, b))
                     continue
-                else:
+                elif kind == 1:
                     g.add_if_ge_then_ge(i, a, j, b)
                     evaluate = lambda x: INF if x[i] >= a and x[j] < b else 0
+                elif a >= ks[i] - 1 and b < 0:
+                    rejects(lambda: g.add_if_le_then_le(i, a, j, b))
+                    continue
+                else:
+                    g.add_if_le_then_le(i, a, j, b)
+                    evaluate = lambda x: INF if x[i] <= a and x[j] > b else 0
                 best = min(evaluate(y) for y in product(*map(range, ks)))
                 if best == INF:
                     rejects(g.solve)

@@ -104,6 +104,12 @@ class MultiLabelMinCutOptimization:
         else:
             self._cut.force(v, True)
 
+    def add_if_le_then_le(self, i: int, a: int, j: int, b: int) -> None:
+        """x_i <= a なら x_j <= b を強制する。a, b は任意の整数。
+        前提が常に真で結論が常に偽なら、単独で実行不能なので ValueError。
+        """
+        self.add_if_ge_then_ge(j, b + 1, i, a + 1)
+
     def add_ge(self, i: int, j: int, d: int = 0) -> None:
         """x_i >= x_j + d を強制する。単独で実行不能なら ValueError。O(min(k_i, k_j))。"""
         rows, cols = self._count(i), self._count(j)
