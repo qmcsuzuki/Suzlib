@@ -49,27 +49,37 @@ class MultiLabelMinCutOptimization:
         self._cut.add_constant(cost)
 
     def add_unary(self, i: int, costs: list[int | Literal["inf"]]) -> None:
-        """costs[x_i] を加える。"inf" はそのラベルを禁止する。O(k_i)。"""
+        """costs[x_i] を加える。"inf" はそのラベルを禁止する。O(k_i)。
+        連続する禁止ラベルは一つの制約辺にまとめる。
+        """
         k = self._count(i)
         assert len(costs) == k
-        if all(cost == "inf" for cost in costs):
+        first = 0
+        while first < k and costs[first] == "inf":
+            first += 1
+        if first == k:
             raise ValueError("unary costs must have a finite entry")
-        prev = 0
-        for a, cost in enumerate(costs):
+
+        prev = costs[first]
+        self.add_constant(prev)
+        if first:
+            self.add_if_ge_then_ge(i, 0, i, first)
+
+        last = first
+        for a in range(first + 1, k):
+            cost = costs[a]
             if cost == "inf":
-                # x_i = a を除くため、x_i >= a なら x_i >= a+1 を強制する。
-                if a == 0:
-                    self._cut.force(self._threshold(i, 1), True)
-                elif a == k - 1:
-                    self._cut.force(self._threshold(i, a), False)
-                else:
-                    self.add_if_ge_then_ge(i, a, i, a + 1)
                 continue
-            if a == 0:
-                self.add_constant(cost)
-            elif cost != prev:
+            # 禁止区間のコストを直前の有限コストで補完した場合の差分。
+            if cost != prev:
                 self._cut.add_unary_cost(self._threshold(i, a), 0, cost - prev)
+            if last + 1 < a:
+                self.add_if_ge_then_ge(i, last + 1, i, a)
             prev = cost
+            last = a
+
+        if last + 1 < k:
+            self.add_if_ge_then_ge(i, last + 1, i, k)
 
     def add_penalty_ge_lt(self, i: int, a: int, j: int, b: int, cost: int) -> None:
         """x_i >= a かつ x_j < b のとき cost >= 0 を加える。a, b は任意の整数。"""
