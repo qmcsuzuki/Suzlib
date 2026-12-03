@@ -75,6 +75,13 @@ class MinCutOptimization:
             else:
                 self._cost_true[indices[0]] += amount
             return
+        if len(indices) == 2:
+            i, j = indices
+            if value:
+                self.add_pairwise(i, j, amount, amount, amount, 0)
+            else:
+                self.add_pairwise(i, j, 0, amount, amount, amount)
+            return
         z = self._graph.add_vertex()
         if value:
             self._graph.add_edge(self._s, z, amount)
