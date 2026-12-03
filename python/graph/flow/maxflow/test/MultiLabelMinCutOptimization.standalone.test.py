@@ -206,4 +206,38 @@ for ks in ([1, 1], [1, 3], [2, 3]):
 g = MultiLabelMinCutOptimization([2, 2])
 rejects(lambda: g.add_pairwise(0, 1, [[0, "inf"], ["inf", 0]]))
 rejects(lambda: g.add_pairwise(0, 1, [["inf", "inf"], ["inf", "inf"]]))
+# 単項の禁止区間：各ラベルに固定し、許可ラベルのコストと禁止ラベルの拒否を検査する。
+# 禁止区間ごとに追加される制約辺は一本だけ。
+for k in range(1, 6):
+    for costs in product((-3, 2, "inf"), repeat=k):
+        costs = list(costs)
+        runs = sum(c == "inf" and (a == 0 or costs[a - 1] != "inf")
+                   for a, c in enumerate(costs))
+        for a, c in enumerate(costs):
+            g = MultiLabelMinCutOptimization([k])
+            before = len(g._cut._hard_edges)
+            if all(v == "inf" for v in costs):
+                rejects(lambda: g.add_unary(0, costs))
+                assert len(g._cut._hard_edges) == before
+                g.add_unary(0, [0] * k)
+                assert g.solve()[0] == 0
+                continue
+            g.add_unary(0, costs)
+            assert len(g._cut._hard_edges) == before + runs
+            g.add_if_ge_then_ge(0, 0, 0, a)
+            g.add_if_ge_then_ge(0, a + 1, 0, k)
+            if c == "inf":
+                rejects(g.solve)
+            else:
+                assert g.solve() == (c, [a])
+
+# 複数の長い禁止区間と単項コストの重ね合わせ。
+costs = ["inf"] * 400 + [-7, "inf", "inf", 3] + ["inf"] * 97
+g = MultiLabelMinCutOptimization([len(costs)])
+before = len(g._cut._hard_edges)
+g.add_unary(0, costs)
+assert len(g._cut._hard_edges) == before + 3
+g.add_unary(0, list(range(len(costs))))
+assert g.solve() == (393, [400])
+
 print(f"MultiLabelMinCutOptimization: OK ({feasible} feasible random comparisons)")
