@@ -2,7 +2,7 @@
 
 from itertools import permutations
 
-from python.combinatorics.CycleDecomposition import CycleDecomposition
+from python.graph.CycleDecomposition import CycleDecomposition
 
 
 for n in range(8):
