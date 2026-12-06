@@ -17,7 +17,8 @@ class MinCostTension:
     def __init__(self, n: int) -> None:
         # 双対辺は上下限の両方や abs で閉路になる。DAG の場合も実測では
         # dag=True より一般版の方が速いことが多いので、常に一般版を使う。
-        self._flow = GeneralMinCostFlow(n, dag=False)
+        self._origin = n
+        self._flow = GeneralMinCostFlow(n + 1, dag=False)
         self._balance = [0] * n
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0
@@ -30,6 +31,16 @@ class MinCostTension:
         """lower <= x <= upper を課す。None は片側の制約なし。"""
         assert not self._solved
         assert 0 <= u < len(self._balance) and 0 <= v < len(self._balance)
+        self._add_bounds(u, v, lower, upper)
+
+    def add_potential_bounds(self, v: int, lower: int | None = None,
+                             upper: int | None = None) -> None:
+        """lower <= p[v] <= upper を課す。None は片側の制約なし。"""
+        assert not self._solved
+        assert 0 <= v < self._origin
+        self._add_bounds(self._origin, v, lower, upper)
+
+    def _add_bounds(self, u: int, v: int, lower: int | None, upper: int | None) -> None:
         if lower is not None:
             self._bounds.append((v, u, -lower))
         if upper is not None:
@@ -45,6 +56,7 @@ class MinCostTension:
     def add_hinge(self, u: int, v: int, a: int, weight: int) -> None:
         """weight * max(0, x-a) を加える。"""
         assert not self._solved and weight >= 0
+        assert 0 <= u < self._origin and 0 <= v < self._origin
         if weight:
             self._flow.add_edge(u, v, 0, weight, a)
             self._capacity += weight
@@ -100,7 +112,7 @@ class MinCostTension:
         # 相補性により任意の最適電位が元の上下限を満たす。
         if any(p[v] - p[u] > limit for u, v, limit in self._bounds):
             return None
-        self._potential = p
+        self._potential = [p[v] - p[self._origin] for v in range(self._origin)]
         return self._constant - cost
 
     def potentials(self) -> list[int]:

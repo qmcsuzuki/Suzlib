@@ -6,6 +6,19 @@ from random import Random
 from python.graph.flow.mincostflow.MinCostTension import MinCostTension
 
 
+g = MinCostTension(2)
+g.add_potential_bounds(0, lower=4)
+g.add_potential_bounds(1, upper=-2)
+g.add_linear(1, 0, 1)
+assert g.solve() == 6
+assert g.potentials() == [4, -2]
+
+g = MinCostTension(2)
+for v in range(2):
+    g.add_potential_bounds(v, 5, 7)
+g.add_bounds(0, 1, lower=3)
+assert g.solve() is None
+
 rng = Random(1729)
 for _ in range(100):
     g = MinCostTension(3)
