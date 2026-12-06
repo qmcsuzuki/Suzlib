@@ -45,10 +45,10 @@ def check(n, edges, balance, expected):
             g.add_balance(v, -1)
         rejects(g.edges)
         rejects(g.potential)
-        feasible, cost = g.solve()
+        feasible, cost = g.min_cost_bflow()
         assert feasible == (expected is not None)
         assert cost == (0 if expected is None else expected)
-        rejects(g.solve)
+        rejects(g.min_cost_bflow)
         rejects(lambda: g.add_balance(0, 0))
         rejects(lambda: g.add_edge(0, 0, 0, 0, 0))
         if not feasible:
@@ -142,17 +142,17 @@ for _ in range(1000):
 g = GeneralMinCostFlow(2, dag=True)
 g.add_edge(0, 1, 0, 1, -1)
 g.add_edge(1, 0, 0, 1, 0)
-rejects(g.solve)
+rejects(g.min_cost_bflow)
 g = GeneralMinCostFlow(1, dag=True)
 g.add_edge(0, 0, 0, 1, -1)
-rejects(g.solve)
+rejects(g.min_cost_bflow)
 # 負費用辺の容量が巨大でも、dag=True では下限分しか補助辺に流さない。
 g = GeneralMinCostFlow(3, dag=True)
 g.add_balance(0, 1)
 g.add_balance(2, -1)
 g.add_edge(0, 1, 0, 10**18, -5)
 g.add_edge(1, 2, 0, 10**18, -5)
-assert g.solve() == (True, -10)
+assert g.min_cost_bflow() == (True, -10)
 assert sum(e.cap for e in g._graph.edges()[2:]) == 2
 
 # 空グラフ、需給不一致、総需給0でも実行不能。
@@ -272,10 +272,10 @@ for _ in range(400):
                 g.add_balance_range(v, lo, hi, c)
         rejects(lambda: g.balance(0))
         if unbounded and expected is not None:
-            rejects(g.solve)
+            rejects(g.min_cost_bflow)
             arbitrage += 1
             continue
-        feasible, cost = g.solve()
+        feasible, cost = g.min_cost_bflow()
         assert feasible == (expected is not None), (n, edges, exact, ranges)
         if not feasible:
             assert cost == 0
@@ -312,16 +312,16 @@ g.add_balance_range(0, 0, "inf", 2)
 g.add_balance_range(0, "-inf", 0, 2)
 g.add_balance(1, -3)
 g.add_edge(0, 1, 0, 5, 1)
-assert g.solve() == (True, 9) and g.balance(0) == 3
+assert g.min_cost_bflow() == (True, 9) and g.balance(0) == 3
 g = GeneralMinCostFlow(1, dag=False)
 g.add_balance_range(0, "-inf", "inf", -1)
-assert g.solve() == (True, 0)
+assert g.min_cost_bflow() == (True, 0)
 g = GeneralMinCostFlow(1, dag=False)
 for _ in range(10**5):
     g.add_balance_range(0, "-inf", "inf", 0)
-assert g.solve() == (True, 0)
+assert g.min_cost_bflow() == (True, 0)
 g = GeneralMinCostFlow(1, dag=False)
 g.add_balance_range(0, 0, "inf", 1)
 g.add_balance_range(0, "-inf", 0, 2)
-rejects(g.solve)
+rejects(g.min_cost_bflow)
 print("GeneralMinCostFlow range tests:", tested, "feasible comparisons,", arbitrage, "unbounded rejections")
