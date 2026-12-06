@@ -141,6 +141,37 @@ class GeneralMinCostFlow:
             g.add_edge(s, t, min(supply, demand), 0)
         return s, t
 
+    def _penalty_balance(self):
+        # 下限を戻したときの元の固定需給。固定辺を戻すと閉路になる場合は
+        # upper > lower の辺だけが DAG という既存の契約を優先する。
+        if not self._dag or self._ranges or self._scaled:
+            return None
+        if not any(lo for _, _, lo, _, _ in self._edges):
+            return None
+        balance = self._balance.copy()
+        for u, v, lo, _, _ in self._edges:
+            balance[u] += lo
+            balance[v] -= lo
+        return balance
+
+    def _try_lower_segments(self, s, t):
+        # 単純残余閉路（可変流量では t→s の費用 0 の辺も含む）の
+        # 元費用の絶対値は n * max|cost| 以下。下限の充足を最優先する。
+        penalty = 1 + self._n * max(abs(c) for _, _, _, _, c in self._edges)
+        # 閉路があれば元のグラフで下限シフトを続行する。
+        g = MCFGraph(self._n + 2, dense=self._graph._dense)
+        for u, v, lo, hi, c in self._edges:
+            g.add_edge(u, v, hi - lo, c)
+        segments = []
+        for u, v, lo, _, c in self._edges:
+            if lo:
+                segments.append(g.add_edge(u, v, lo, c - penalty))
+        dual = g._initial_dual(s, t)
+        if dual is None:
+            return None
+        self._graph = g
+        return dual, segments, penalty * sum(lo for _, _, lo, _, _ in self._edges)
+
     def min_cost_bflow(self) -> tuple[bool, int]:
         """最小費用解を構築し (実行可能か, 費用) を返す。実行不能は (False, 0)。"""
         assert not self._solved
@@ -149,6 +180,15 @@ class GeneralMinCostFlow:
         g = self._graph
         need = self._balance.copy()
         initial_cost = self._initial_cost
+        segments = []
+        dual = None
+        balance = self._penalty_balance()
+        if balance is not None and sum(map(abs, balance)) < sum(map(abs, need)):
+            result = self._try_lower_segments(n, n + 1)
+            if result is not None:
+                dual, segments, initial_cost = result
+                g = self._graph
+                need = balance
         unbounded_direction = False
         optional = None
         if self._ranges and all(c == 0 for _, _, _, c in self._ranges):
@@ -208,8 +248,12 @@ class GeneralMinCostFlow:
                 required += b
             elif b < 0:
                 g.add_edge(v, sink, -b, 0)
+        if dual is not None:
+            # 費用 0 の source→v, v→sink でも縮約費用を非負にする。
+            dual[source], dual[sink] = max(dual), min(dual)
+            g._dual = dual
         sent, cost = g.flow(source, sink, required)
-        if sent != required:
+        if sent != required or any(g._edges[i].cap for i in segments):
             return False, 0
         if unbounded_direction:
             raise AssertionError("unbounded: opposing balance ranges allow unlimited cost reduction")
@@ -303,11 +347,41 @@ class GeneralMinCostFlow:
         self._balances[t] = -flow
         return flow, cost
 
+    def _lower_st(self, s, t, limit, minimize):
+        balance = self._penalty_balance()
+        if balance is None or any(balance):
+            return None
+        result = self._try_lower_segments(s, t)
+        if result is None:
+            return None
+        self._solved = True
+        dual, segments, offset = result
+        self._graph._dual = dual
+        g = self._graph
+        flow, cost = g.min_cost_flow(s, t, limit)
+        if any(g._edges[i].cap for i in segments):
+            return -1, 0
+        if not minimize and flow < limit:
+            # 下限部分を固定。残余辺の削除なのでポテンシャルは引き継げる。
+            for i in segments:
+                g._edges[i].rev.cap = 0
+            extra, delta = g.flow(s, t, limit - flow)
+            flow += extra
+            cost += delta
+        self._feasible = True
+        self._balances = [0] * self._n
+        self._balances[s] = flow
+        self._balances[t] = -flow
+        return flow, cost + offset
+
     def flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """流量を最大化し、その流量で費用最小。"""
         limit = self._terminals(s, t, flow_limit)
         if self._plain_st():
             return self._direct_st(s, t, limit, False)
+        result = self._lower_st(s, t, limit, False)
+        if result is not None:
+            return result
         if self._dag and not self._ranges:
             # ダミー辺を通る単純残余閉路では、実辺の費用の絶対値の和は penalty 未満。
             penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
@@ -332,6 +406,9 @@ class GeneralMinCostFlow:
         if self._plain_st():
             # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
             return self._direct_st(s, t, limit, True)
+        result = self._lower_st(s, t, limit, True)
+        if result is not None:
+            return result
         # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す。
         # 2 つの解の差は単純閉路に分解でき、各閉路はダミー辺を高々 1 回通る。
         # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
