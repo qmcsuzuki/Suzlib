@@ -6,9 +6,13 @@ from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
 
 
 class MinCostTension:
-    """整数電位に対し、差 x = p[v]-p[u] の上下限制約下で費用の総和を最小化する。
+    """整数電位 p に対し、差 x = p[v]-p[u] と各電位 p[v] の制約の下で費用の総和を最小化する。
 
     入力は整数。solve は一度だけ呼び、成功後は potentials で最適電位を取得できる。
+    差 x には上下限・線形・ヒンジ・絶対値・凸折れ線・離散凸の費用を、電位 p[v] そのものには
+    上下限 (add_potential_bounds) と線形費用 (add_potential_linear) を課せる。
+    電位そのものの項は基準頂点 n からの差 p[v]-p[n] として扱い、potentials は p[n]=0 に揃えて返す。
+    電位そのものの項がなければ差だけが意味を持ち、全体を定数ずらした電位も最適。
     上限とヒンジは u→v、下限は v→u の辺を作る。線形項は辺を作らない。
     構築は双対辺数に線形。求解は GeneralMinCostFlow 一回と、成功時の
     電位取得・上下限検査 O(n + 制約辺数)。空間は O(n + 双対辺数)。
@@ -19,7 +23,7 @@ class MinCostTension:
         # dag=True より一般版の方が速いことが多いので、常に一般版を使う。
         self._origin = n
         self._flow = GeneralMinCostFlow(n + 1, dag=False)
-        self._balance = [0] * n
+        self._balance = [0] * (n + 1)
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0
         self._constant = 0
@@ -30,7 +34,7 @@ class MinCostTension:
                    upper: int | None = None) -> None:
         """lower <= x <= upper を課す。None は片側の制約なし。"""
         assert not self._solved
-        assert 0 <= u < len(self._balance) and 0 <= v < len(self._balance)
+        assert 0 <= u < self._origin and 0 <= v < self._origin
         self._add_bounds(u, v, lower, upper)
 
     def add_potential_bounds(self, v: int, lower: int | None = None,
@@ -49,9 +53,16 @@ class MinCostTension:
     def add_linear(self, u: int, v: int, cost: int) -> None:
         """cost * x を加える。"""
         assert not self._solved
-        assert 0 <= u < len(self._balance) and 0 <= v < len(self._balance)
+        assert 0 <= u < self._origin and 0 <= v < self._origin
         self._balance[u] -= cost
         self._balance[v] += cost
+
+    def add_potential_linear(self, v: int, b: int) -> None:
+        """目的関数に b * p[v] を加える。"""
+        assert not self._solved
+        assert 0 <= v < self._origin
+        self._balance[self._origin] -= b
+        self._balance[v] += b
 
     def add_hinge(self, u: int, v: int, a: int, weight: int) -> None:
         """weight * max(0, x-a) を加える。"""
