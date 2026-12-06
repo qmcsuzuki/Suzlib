@@ -52,6 +52,10 @@ class GeneralMinCostFlow:
         dag=False の方が速いこともある）。upper > lower の辺全体が DAG であることを仮定し、
         正容量の負費用辺があるのに閉路があれば求解時に AssertionError（負費用の範囲も負費用辺と数える）。
         flow / min_cost_flow は経路によって負費用辺がなくても DAG を assert する。
+        dag=True で区間需給がなく、下限を戻した元の需給の絶対値和の方が小さいときは、下限部分を
+        費用 c - P（P = 1 + n * max|c|）の平行辺にして先に流さない（増流量が下限の和によらない）。
+        下限部分が埋まらなければ実行不能。値の固定された辺も含めて閉路があれば従来の方法を使う。
+        flow / min_cost_flow では、元の需給がすべて 0 のときに同じ方法を使う。
         """
         assert n >= 0
         self._n = n
