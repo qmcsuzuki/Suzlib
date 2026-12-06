@@ -19,6 +19,17 @@ for v in range(2):
 g.add_bounds(0, 1, lower=3)
 assert g.solve() is None
 
+for b, optimum in [(3, 4), (-3, 7)]:
+    g = MinCostTension(1)
+    g.add_potential_bounds(0, 4, 7)
+    g.add_potential_linear(0, b)
+    assert g.solve() == b * optimum
+    assert g.potentials() == [optimum]
+
+g = MinCostTension(1)
+g.add_potential_linear(0, 1)
+assert g.solve() is None
+
 rng = Random(1729)
 for _ in range(100):
     g = MinCostTension(3)
