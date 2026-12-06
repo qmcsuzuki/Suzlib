@@ -19,7 +19,7 @@ class MinCostTension:
         # dag=True より一般版の方が速いことが多いので、常に一般版を使う。
         self._origin = n
         self._flow = GeneralMinCostFlow(n + 1, dag=False)
-        self._balance = [0] * n
+        self._balance = [0] * (n + 1)
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0
         self._constant = 0
@@ -30,7 +30,7 @@ class MinCostTension:
                    upper: int | None = None) -> None:
         """lower <= x <= upper を課す。None は片側の制約なし。"""
         assert not self._solved
-        assert 0 <= u < len(self._balance) and 0 <= v < len(self._balance)
+        assert 0 <= u < self._origin and 0 <= v < self._origin
         self._add_bounds(u, v, lower, upper)
 
     def add_potential_bounds(self, v: int, lower: int | None = None,
@@ -49,9 +49,16 @@ class MinCostTension:
     def add_linear(self, u: int, v: int, cost: int) -> None:
         """cost * x を加える。"""
         assert not self._solved
-        assert 0 <= u < len(self._balance) and 0 <= v < len(self._balance)
+        assert 0 <= u < self._origin and 0 <= v < self._origin
         self._balance[u] -= cost
         self._balance[v] += cost
+
+    def add_potential_linear(self, v: int, b: int) -> None:
+        """目的関数に b * p[v] を加える。"""
+        assert not self._solved
+        assert 0 <= v < self._origin
+        self._balance[self._origin] -= b
+        self._balance[v] += b
 
     def add_hinge(self, u: int, v: int, a: int, weight: int) -> None:
         """weight * max(0, x-a) を加える。"""
