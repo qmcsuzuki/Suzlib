@@ -152,23 +152,25 @@ class GeneralMinCostFlow:
         for u, v, lo, _, _ in self._edges:
             balance[u] += lo
             balance[v] -= lo
-        adj = [[] for _ in balance]
-        for u, v, _, hi, _ in self._edges:
-            if hi:
-                adj[u].append(v)
-        if topological_sort(adj) is None:
-            return None
         return balance
 
-    def _add_lower_segments(self):
+    def _try_lower_segments(self, s, t):
         # 単純残余閉路（可変流量では t→s の費用 0 の辺も含む）の
         # 元費用の絶対値は n * max|cost| 以下。下限の充足を最優先する。
         penalty = 1 + self._n * max(abs(c) for _, _, _, _, c in self._edges)
+        # 閉路があれば元のグラフで下限シフトを続行する。
+        g = MCFGraph(self._n + 2, dense=self._graph._dense)
+        for u, v, lo, hi, c in self._edges:
+            g.add_edge(u, v, hi - lo, c)
         segments = []
         for u, v, lo, _, c in self._edges:
             if lo:
-                segments.append(self._graph.add_edge(u, v, lo, c - penalty))
-        return segments, penalty * sum(lo for _, _, lo, _, _ in self._edges)
+                segments.append(g.add_edge(u, v, lo, c - penalty))
+        dual = g._initial_dual(s, t)
+        if dual is None:
+            return None
+        self._graph = g
+        return dual, segments, penalty * sum(lo for _, _, lo, _, _ in self._edges)
 
     def min_cost_bflow(self) -> tuple[bool, int]:
         """最小費用解を構築し (実行可能か, 費用) を返す。実行不能は (False, 0)。"""
@@ -179,10 +181,14 @@ class GeneralMinCostFlow:
         need = self._balance.copy()
         initial_cost = self._initial_cost
         segments = []
+        dual = None
         balance = self._penalty_balance()
         if balance is not None and sum(map(abs, balance)) < sum(map(abs, need)):
-            segments, initial_cost = self._add_lower_segments()
-            need = balance
+            result = self._try_lower_segments(n, n + 1)
+            if result is not None:
+                dual, segments, initial_cost = result
+                g = self._graph
+                need = balance
         unbounded_direction = False
         optional = None
         if self._ranges and all(c == 0 for _, _, _, c in self._ranges):
@@ -242,6 +248,10 @@ class GeneralMinCostFlow:
                 required += b
             elif b < 0:
                 g.add_edge(v, sink, -b, 0)
+        if dual is not None:
+            # 費用 0 の source→v, v→sink でも縮約費用を非負にする。
+            dual[source], dual[sink] = max(dual), min(dual)
+            g._dual = dual
         sent, cost = g.flow(source, sink, required)
         if sent != required or any(g._edges[i].cap for i in segments):
             return False, 0
@@ -341,8 +351,12 @@ class GeneralMinCostFlow:
         balance = self._penalty_balance()
         if balance is None or any(balance):
             return None
+        result = self._try_lower_segments(s, t)
+        if result is None:
+            return None
         self._solved = True
-        segments, offset = self._add_lower_segments()
+        dual, segments, offset = result
+        self._graph._dual = dual
         g = self._graph
         flow, cost = g.min_cost_flow(s, t, limit)
         if any(g._edges[i].cap for i in segments):
