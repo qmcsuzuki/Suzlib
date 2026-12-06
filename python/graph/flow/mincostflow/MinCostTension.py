@@ -107,7 +107,7 @@ class MinCostTension:
             self._flow.add_balance(v, b)
         for u, v, cost in self._bounds:
             self._flow.add_edge(u, v, 0, cap, cost)
-        ok, cost = self._flow.solve()
+        ok, cost = self._flow.min_cost_bflow()
         if not ok:
             return None
         p = self._flow.potential()

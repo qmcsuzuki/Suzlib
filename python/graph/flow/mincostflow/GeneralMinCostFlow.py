@@ -11,8 +11,8 @@ class GeneralMinCostFlow:
     """流出量 - 流入量 = balance （外部から b が流入）を満たす最小費用流。st 流量も指定できる。
 
     一般グラフは GeneralMinCostFlow(n, dag=False)、DAG は GeneralMinCostFlow(n, dag=True) で構築する。
-    求解は次のいずれか一度のみ。実行不能なら solve は (False, 0)、他は (-1, 0)。
-    - solve(): 需給だけを満たして費用最小。(True, 費用)
+    求解は次のいずれか一度のみ。実行不能なら min_cost_bflow は (False, 0)、他は (-1, 0)。
+    - min_cost_bflow(): 需給だけを満たして費用最小。(True, 費用)
     - exact_flow(s, t, F): s→t の流量 F ちょうどで費用最小。F が分かっていれば効率的 (F, 費用)
     - flow(s, t, limit=None): 流量 limit 以下で最大、その中で費用最小。(流量, 費用)
     - min_cost_flow(s, t, limit=None): 流量 limit 以下で費用最小、同費用なら流量最小。(流量, 費用)
@@ -28,7 +28,7 @@ class GeneralMinCostFlow:
         g.add_balance(0, 2)
         g.add_balance(1, -2)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
-        assert g.solve() == (True, -6)
+        assert g.min_cost_bflow() == (True, -6)
 
         g = GeneralMinCostFlow(2, dag=True)
         g.add_edge(0, 1, lower=1, upper=5, cost=-3)
@@ -50,7 +50,7 @@ class GeneralMinCostFlow:
         負費用辺の容量が必須の増流量に入る。負閉路・自己ループも可。
         dag=True: 負費用辺も下限から始め、DAG 上の初期ポテンシャルで扱う。負費用辺の上限まで最初に流さずに済むので、負費用辺が多く流す量が少ない問題では大幅に速い（大容量の辺が主な問題では
         dag=False の方が速いこともある）。upper > lower の辺全体が DAG であることを仮定し、
-        正容量の負費用辺があるのに閉路があれば solve で AssertionError（負費用の範囲も負費用辺と数える）。
+        正容量の負費用辺があるのに閉路があれば求解時に AssertionError（負費用の範囲も負費用辺と数える）。
         flow / min_cost_flow は経路によって負費用辺がなくても DAG を assert する。
         """
         assert n >= 0
@@ -67,13 +67,13 @@ class GeneralMinCostFlow:
         self._scaled = False
 
     def add_balance(self, v: int, amount: int) -> None:
-        """頂点 v の需給に amount を加える。solve 前のみ。"""
+        """頂点 v の需給に amount を加える。求解前のみ。"""
         assert not self._solved
         assert 0 <= v < self._n
         self._balance[v] += amount
 
     def add_balance_range(self, v: int, lo: int | str, hi: int | str, cost: int = 0) -> None:
-        """頂点 v の需給に、範囲 [lo, hi] から選ぶ量 x と費用 cost * x を加える。solve 前のみ。
+        """頂点 v の需給に、範囲 [lo, hi] から選ぶ量 x と費用 cost * x を加える。求解前のみ。
         lo は整数か "-inf"、hi は整数か "inf"。呼び出しごとに独立な量として足し合わせる。
         """
         assert not self._solved
@@ -141,7 +141,7 @@ class GeneralMinCostFlow:
             g.add_edge(s, t, min(supply, demand), 0)
         return s, t
 
-    def solve(self) -> tuple[bool, int]:
+    def min_cost_bflow(self) -> tuple[bool, int]:
         """最小費用解を構築し (実行可能か, 費用) を返す。実行不能は (False, 0)。"""
         assert not self._solved
         self._solved = True
@@ -262,7 +262,7 @@ class GeneralMinCostFlow:
         assert s != t and flow >= 0
         self.add_balance(s, flow)
         self.add_balance(t, -flow)
-        ok, cost = self.solve()
+        ok, cost = self.min_cost_bflow()
         return (flow if ok else -1), cost
 
     def _terminals(self, s, t, limit):
@@ -360,7 +360,7 @@ class GeneralMinCostFlow:
             # F = x。
             u, v, dummy_cost = t, s, flow_cost
         dummy = self.add_edge(u, v, 0, limit, dummy_cost)
-        ok, cost = self.solve()
+        ok, cost = self.min_cost_bflow()
         self._edges.pop()
         if not ok:
             return -1, 0
@@ -371,7 +371,7 @@ class GeneralMinCostFlow:
         return flow, (cost - dummy_cost * x) // scale
 
     def _scale_costs(self, k):
-        # solve 前に内部の費用を k 倍する。self._edges は元の費用のまま
+        # 求解前に内部の費用を k 倍する。self._edges は元の費用のまま
         # （get_edge が返す費用と、一般グラフの負費用辺の向きの判定は変わらない）。
         for e in self._graph._edges:
             e.cost *= k
