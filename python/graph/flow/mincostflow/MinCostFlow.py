@@ -130,7 +130,7 @@ class MCFGraph:
         self._flow(s, t, flow_limit, points=points)
         return points
 
-    def _initial_dual(self, s: int, t: int) -> list[int]:
+    def _initial_dual(self, s: int, t: int) -> list[int] | None:
         # 仮想始点から全頂点への費用 0 の辺を含めた最短距離を求める。
         # 「s, 他を番号順, t」がトポロジカル順なら O(n+m) の1パス。
         # 順序に反する正容量辺を見つけたら Kahn 法でやり直す（これも O(n+m)）。
@@ -153,7 +153,7 @@ class MCFGraph:
                     dual[v] = dual_u + e.cost
         return dual
 
-    def _initial_dual_kahn(self) -> list[int]:
+    def _initial_dual_kahn(self) -> list[int] | None:
         n = self._n
         dual = [0] * n
         indegree = [0] * n
@@ -172,8 +172,7 @@ class MCFGraph:
                 indegree[v] -= 1
                 if indegree[v] == 0:
                     order.append(v)
-        assert len(order) == n, "negative-cost edges require an initial DAG"
-        return dual
+        return dual if len(order) == n else None
 
     def _flow(
         self,
@@ -196,6 +195,7 @@ class MCFGraph:
         dual = self._dual
         if dual is None:
             dual = self._initial_dual(s, t) if self._has_negative_edge else [0] * n
+            assert dual is not None, "negative-cost edges require an initial DAG"
         prev: list[MCFGraph._Edge | None] = [None] * n
 
         # ACL と同様、t 確定時に探索を打ち切り、確定頂点だけを更新する。
