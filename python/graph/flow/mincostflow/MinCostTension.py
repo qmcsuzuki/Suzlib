@@ -3,18 +3,18 @@
 from collections.abc import Callable, Sequence
 
 from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
+from python.graph.topological_sort import topological_sort
 
 
 class MinCostTension:
     """整数電位 p に対し、テンション x = p[v]-p[u] と各電位 p[v] の制約の下で費用の総和を最小化する。
+    負費用辺がある場合は双対グラフを O(n + 双対辺数) で判定し、DAG なら DAG 版を使う。
     求解は GeneralMinCostFlow 一回と、成功時の電位取得・上下限検査 O(n + 制約辺数)。空間は O(n + 双対辺数)。
     """
 
     def __init__(self, n: int) -> None:
-        # 双対辺は上下限の両方や abs で閉路になる。DAG の場合も実測では
-        # dag=True より一般版の方が速いことが多いので、常に一般版を使う。
         self._origin = n
-        self._flow = GeneralMinCostFlow(n + 1, dag=False)
+        self._hinges: list[tuple[int, int, int, int]] = []
         self._balance = [0] * (n + 1)
         self._bounds: list[tuple[int, int, int]] = []
         self._capacity = 0
@@ -61,7 +61,7 @@ class MinCostTension:
         assert not self._solved and weight >= 0
         assert 0 <= u < self._origin and 0 <= v < self._origin
         if weight:
-            self._flow.add_edge(u, v, 0, weight, a)
+            self._hinges.append((u, v, weight, a))
             self._capacity += weight
 
     def add_abs(self, u: int, v: int, a: int, weight: int) -> None:
@@ -97,20 +97,34 @@ class MinCostTension:
             for i in range(1, len(slopes)):
                 self.add_hinge(u, v, lower + i, slopes[i] - slopes[i - 1])
 
+    def _use_dag(self) -> bool:
+        if not (any(cost < 0 for _, _, cost in self._bounds)
+                or any(cost < 0 for _, _, _, cost in self._hinges)):
+            return False
+        adj = [[] for _ in self._balance]
+        for u, v, _ in self._bounds:
+            adj[u].append(v)
+        for u, v, _, _ in self._hinges:
+            adj[u].append(v)
+        return topological_sort(adj) is not None
+
     def solve(self) -> int | None:
         """最小費用を返す。制約矛盾または下に非有界なら None。"""
         assert not self._solved
         self._solved = True
         # ヒンジ辺の流量を固定し、制約辺上の循環を除くと各流量は cap 未満。
         cap = 1 + self._capacity + sum(max(0, b) for b in self._balance)
+        flow = GeneralMinCostFlow(len(self._balance), dag=self._use_dag())
+        for u, v, weight, cost in self._hinges:
+            flow.add_edge(u, v, 0, weight, cost)
         for v, b in enumerate(self._balance):
-            self._flow.add_balance(v, b)
+            flow.add_balance(v, b)
         for u, v, cost in self._bounds:
-            self._flow.add_edge(u, v, 0, cap, cost)
-        ok, cost = self._flow.min_cost_bflow()
+            flow.add_edge(u, v, 0, cap, cost)
+        ok, cost = flow.min_cost_bflow()
         if not ok:
             return None
-        p = self._flow.potential()
+        p = flow.potential()
         # 制約が整合するなら全制約辺が未飽和の最適解が存在し、
         # 相補性により任意の最適電位が元の上下限を満たす。
         if any(p[v] - p[u] > limit for u, v, limit in self._bounds):
