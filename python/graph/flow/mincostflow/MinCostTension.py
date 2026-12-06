@@ -6,16 +6,8 @@ from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
 
 
 class MinCostTension:
-    """整数電位 p に対し、差 x = p[v]-p[u] と各電位 p[v] の制約の下で費用の総和を最小化する。
-
-    入力は整数。solve は一度だけ呼び、成功後は potentials で最適電位を取得できる。
-    差 x には上下限・線形・ヒンジ・絶対値・凸折れ線・離散凸の費用を、電位 p[v] そのものには
-    上下限 (add_potential_bounds) と線形費用 (add_potential_linear) を課せる。
-    電位そのものの項は基準頂点 n からの差 p[v]-p[n] として扱い、potentials は p[n]=0 に揃えて返す。
-    電位そのものの項がなければ差だけが意味を持ち、全体を定数ずらした電位も最適。
-    上限とヒンジは u→v、下限は v→u の辺を作る。線形項は辺を作らない。
-    構築は双対辺数に線形。求解は GeneralMinCostFlow 一回と、成功時の
-    電位取得・上下限検査 O(n + 制約辺数)。空間は O(n + 双対辺数)。
+    """整数電位 p に対し、テンション x = p[v]-p[u] と各電位 p[v] の制約の下で費用の総和を最小化する。
+    求解は GeneralMinCostFlow 一回と、成功時の電位取得・上下限検査 O(n + 制約辺数)。空間は O(n + 双対辺数)。
     """
 
     def __init__(self, n: int) -> None:
