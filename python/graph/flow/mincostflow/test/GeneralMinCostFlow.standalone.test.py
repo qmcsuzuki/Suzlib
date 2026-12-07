@@ -14,12 +14,26 @@ def rejects(action):
     raise AssertionError('invalid call accepted')
 
 
-def dag_allowed(n, edges):
-    """dag=True で解けるか。正容量の負費用辺がなければ閉路があってもよい。"""
-    active = [(u, v) for u, v, lo, hi, _ in edges if lo < hi]
-    if not any(lo < hi and c < 0 for _, _, lo, hi, c in edges):
-        return True
+def balance_costs(n, edges):
+    """需給ベクトルごとの辺の最小費用。"""
+    best = {}
+    for flows in product(*(range(e[2], e[3] + 1) for e in edges)):
+        balance = [0] * n
+        cost = 0
+        for (u, v, lo, hi, c), f in zip(edges, flows):
+            balance[u] += f
+            balance[v] -= f
+            cost += f * c
+        key = tuple(balance)
+        if key not in best or cost < best[key]:
+            best[key] = cost
+    return best
+
+
+def acyclic(n, edges):
+    """upper > lower の辺だけで閉路がないか。"""
     indegree = [0] * n
+    active = [(u, v) for u, v, lo, hi, _ in edges if lo < hi]
     for _, v in active:
         indegree[v] += 1
     order = [v for v in range(n) if indegree[v] == 0]
@@ -30,6 +44,11 @@ def dag_allowed(n, edges):
                 if indegree[b] == 0:
                     order.append(b)
     return len(order) == n
+
+
+def dag_allowed(n, edges):
+    """dag=True で解けるか。正容量の負費用辺がなければ閉路があってもよい。"""
+    return not any(lo < hi and c < 0 for _, _, lo, hi, c in edges) or acyclic(n, edges)
 
 
 def check(n, edges, balance, expected):
@@ -94,17 +113,7 @@ for _ in range(1000):
         lo = rng.randrange(3)
         edges.append((rng.randrange(n), rng.randrange(n), lo,
                       lo + rng.randrange(3), rng.randrange(-5, 6)))
-    best = {}
-    for flows in product(*(range(e[2], e[3] + 1) for e in edges)):
-        balance = [0] * n
-        cost = 0
-        for (u, v, lo, hi, c), f in zip(edges, flows):
-            balance[u] += f
-            balance[v] -= f
-            cost += f * c
-        key = tuple(balance)
-        if key not in best or cost < best[key]:
-            best[key] = cost
+    best = balance_costs(n, edges)
     if rng.randrange(2):
         balance = rng.choice(list(best))
     else:
@@ -126,17 +135,7 @@ for _ in range(1000):
         lo = rng.randrange(3)
         edges.append((perm[a], perm[b], lo, lo + rng.randrange(3),
                       rng.randrange(-5, 6)))
-    best = {}
-    for flows in product(*(range(e[2], e[3] + 1) for e in edges)):
-        balance = [0] * n
-        cost = 0
-        for (u, v, lo, hi, c), f in zip(edges, flows):
-            balance[u] += f
-            balance[v] -= f
-            cost += f * c
-        key = tuple(balance)
-        if key not in best or cost < best[key]:
-            best[key] = cost
+    best = balance_costs(n, edges)
     balance = rng.choice(list(best))
     assert dag_allowed(n, edges)
     check(n, edges, balance, best[balance])
@@ -178,38 +177,6 @@ check(6, [(0, 1, 0, 1, 0), (0, 2, 0, 1, 0),
           (3, 5, 0, 1, 0), (4, 5, 0, 1, 0)], [2, 0, 0, 0, 0, -2], 2)
 
 # 需給の範囲指定（費用付き、"-inf" / "inf"、同じ頂点への複数指定）を全探索と比較する。
-def balance_costs(n, edges):
-    """需給ベクトルごとの辺の最小費用。"""
-    best = {}
-    for flows in product(*(range(e[2], e[3] + 1) for e in edges)):
-        balance = [0] * n
-        cost = 0
-        for (u, v, lo, hi, c), f in zip(edges, flows):
-            balance[u] += f
-            balance[v] -= f
-            cost += f * c
-        key = tuple(balance)
-        if key not in best or cost < best[key]:
-            best[key] = cost
-    return best
-
-
-def acyclic(n, edges):
-    """upper > lower の辺だけで閉路がないか。"""
-    indegree = [0] * n
-    active = [(u, v) for u, v, lo, hi, _ in edges if lo < hi]
-    for _, v in active:
-        indegree[v] += 1
-    order = [v for v in range(n) if indegree[v] == 0]
-    for u in order:
-        for a, b in active:
-            if a == u:
-                indegree[b] -= 1
-                if indegree[b] == 0:
-                    order.append(b)
-    return len(order) == n
-
-
 def range_cost(ranges, y, window):
     """sum x_k = y、x_k は各範囲内（無制限側は [-window, window] で打ち切る）での sum c_k x_k の最小値。"""
     best = {0: 0}
