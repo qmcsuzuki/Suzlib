@@ -361,10 +361,11 @@ class GeneralMinCostFlow:
         self._solved = True
         offset, segments = self._build_graph(penalty)
         g = self._graph
-        flow, cost = g.min_cost_flow(s, t, limit)
+        method = g.min_cost_flow if minimize or segments else g.flow
+        flow, cost = method(s, t, limit)
         if any(g._edges[i].cap for i in segments):
             return -1, 0
-        if not minimize and flow < limit:
+        if segments and not minimize and flow < limit:
             # 下限部分を固定。残余辺の削除なのでポテンシャルは引き継げる。
             for i in segments:
                 g._edges[i].rev.cap = 0
