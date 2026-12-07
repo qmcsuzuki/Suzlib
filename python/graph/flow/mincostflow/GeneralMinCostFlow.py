@@ -346,35 +346,26 @@ class GeneralMinCostFlow:
             raise ValueError("specify flow_limit when both terminal balances allow unlimited st-flow")
         return max(0, min(bounds))
 
-    def _plain_st(self):
-        return not self._ranges and not any(self._balance) and all(
-            lo == 0 and (self._dag or c >= 0) for _, _, lo, _, c in self._edges
-        )
-
     def _direct_st(self, s, t, limit, minimize):
-        self._solved = True
-        self._build_graph()
-        method = self._graph.min_cost_flow if minimize else self._graph.flow
-        flow, cost = method(s, t, limit)
-        self._feasible = True
-        self._balances = [0] * self._n
-        self._balances[s] = flow
-        self._balances[t] = -flow
-        return flow, cost
-
-    def _lower_st(self, s, t, limit, minimize):
-        if any(self._balance):
+        # 需給・区間需給がなく、下限がない（一般版では負費用辺もない）か下限を平行辺にできるとき、
+        # 補助頂点なしで s→t の最短路反復だけで解く。
+        if self._ranges or any(self._balance):
             return None
-        penalty = self._lower_penalty()
-        if not penalty:
+        penalty = 0
+        if any(lo for _, _, lo, _, _ in self._edges):
+            penalty = self._lower_penalty()
+            if not penalty:
+                return None
+        elif not self._dag and any(c < 0 for _, _, _, _, c in self._edges):
             return None
         self._solved = True
         offset, segments = self._build_graph(penalty)
         g = self._graph
-        flow, cost = g.min_cost_flow(s, t, limit)
+        method = g.min_cost_flow if minimize or segments else g.flow
+        flow, cost = method(s, t, limit)
         if any(g._edges[i].cap for i in segments):
             return -1, 0
-        if not minimize and flow < limit:
+        if segments and not minimize and flow < limit:
             # 下限部分を固定。残余辺の削除なのでポテンシャルは引き継げる。
             for i in segments:
                 g._edges[i].rev.cap = 0
@@ -390,9 +381,7 @@ class GeneralMinCostFlow:
     def flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """流量を最大化し、その流量で費用最小。"""
         limit = self._terminals(s, t, flow_limit)
-        if self._plain_st():
-            return self._direct_st(s, t, limit, False)
-        result = self._lower_st(s, t, limit, False)
+        result = self._direct_st(s, t, limit, False)
         if result is not None:
             return result
         # 流量 1 単位ごとに費用 -penalty。ダミー辺を通る単純残余閉路での実辺と範囲の費用の変化は
@@ -404,10 +393,8 @@ class GeneralMinCostFlow:
     def min_cost_flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """0 以上 limit 以下の流量も選んで費用最小。同費用なら流量最小。"""
         limit = self._terminals(s, t, flow_limit)
-        if self._plain_st():
-            # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
-            return self._direct_st(s, t, limit, True)
-        result = self._lower_st(s, t, limit, True)
+        # MCFGraph.min_cost_flow は c >= 0 で打ち切るので同費用なら流量最小。
+        result = self._direct_st(s, t, limit, True)
         if result is not None:
             return result
         # 費用を 2 倍し、F 1 単位ごとに費用 1 を足す。
