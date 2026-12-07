@@ -75,27 +75,25 @@ class MinCostTension:
         assert len(slopes) == len(breakpoints) + 1
         assert all(a < b for a, b in zip(breakpoints, breakpoints[1:]))
         assert all(a <= b for a, b in zip(slopes, slopes[1:]))
-        self.add_linear(u, v, slopes[0])
-        self._constant += value_at_zero
-        for i, a in enumerate(breakpoints):
-            jump = slopes[i + 1] - slopes[i]
-            self.add_hinge(u, v, a, jump)
-            self._constant -= jump * max(0, -a)
+        self._add_convex(u, v, 0, value_at_zero, breakpoints, slopes)
 
     def add_discrete_convex(self, u: int, v: int, lower: int, upper: int,
                             f: Callable[[int], int]) -> None:
         """lower <= x <= upper を課し、整数上の凸費用 f(x) を加える。O(upper-lower+1)。"""
         assert lower <= upper
         values = [f(x) for x in range(lower, upper + 1)]
-        slopes = [b - a for a, b in zip(values, values[1:])]
+        slopes = [b - a for a, b in zip(values, values[1:])] or [0]
         assert all(a <= b for a, b in zip(slopes, slopes[1:]))
         self.add_bounds(u, v, lower, upper)
-        self._constant += values[0]
-        if slopes:
-            self.add_linear(u, v, slopes[0])
-            self._constant -= lower * slopes[0]
-            for i in range(1, len(slopes)):
-                self.add_hinge(u, v, lower + i, slopes[i] - slopes[i - 1])
+        self._add_convex(u, v, lower, values[0], range(lower + 1, upper), slopes)
+
+    def _add_convex(self, u, v, x0, y0, breakpoints, slopes):
+        # x = x0 で値 y0、breakpoints で傾きが slopes の順に変わる凸折れ線を加える。
+        self.add_linear(u, v, slopes[0])
+        self._constant += y0 - slopes[0] * x0
+        for a, p, q in zip(breakpoints, slopes, slopes[1:]):
+            self.add_hinge(u, v, a, q - p)
+            self._constant -= (q - p) * max(0, x0 - a)
 
     def _use_dag(self) -> bool:
         if not (any(cost < 0 for _, _, cost in self._bounds)
