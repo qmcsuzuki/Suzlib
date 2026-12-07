@@ -62,7 +62,6 @@ class GeneralMinCostFlow:
         self._dag = dag
         self._dense = dense
         self._graph: MCFGraph
-        self._ids: list[int] = []
         self._balance = [0] * n
         self._ranges: list[tuple[int, int | str, int | str, int]] = []
         self._balances: list[int] = []
@@ -125,6 +124,7 @@ class GeneralMinCostFlow:
         return 1 + self._n * max(abs(c) for _, _, _, _, c in self._edges)
 
     def _build_graph(self, penalty=0, dummy=-1):
+        self._ids: list[int] = []
         g = self._graph = MCFGraph(self._n + 2, dense=self._dense)
         offset = 0
         segments = []
