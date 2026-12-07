@@ -60,12 +60,12 @@ class GeneralMinCostFlow:
         assert n >= 0
         self._n = n
         self._dag = dag
-        self._graph = MCFGraph(n + 2, dense=dense)
+        self._dense = dense
+        self._graph: MCFGraph
         self._balance = [0] * n
         self._ranges: list[tuple[int, int | str, int | str, int]] = []
         self._balances: list[int] = []
         self._edges: list[tuple[int, int, int, int, int]] = []
-        self._initial_cost = 0
         self._solved = False
         self._feasible = False
         self._scaled = False
@@ -93,24 +93,62 @@ class GeneralMinCostFlow:
         assert not self._solved
         assert 0 <= src < self._n and 0 <= dst < self._n
         assert 0 <= lower <= upper
-        if cost < 0 and not self._dag:
-            initial = upper
-            i = self._graph.add_edge(dst, src, upper - lower, -cost)
-        else:
-            initial = lower
-            i = self._graph.add_edge(src, dst, upper - lower, cost)
+        i = len(self._edges)
         self._edges.append((src, dst, lower, upper, cost))
-        self._balance[src] -= initial
-        self._balance[dst] += initial
-        self._initial_cost += initial * cost
         return i
 
+    def _shifted_balance(self):
+        need = self._balance.copy()
+        for u, v, lo, hi, c in self._edges:
+            initial = hi if c < 0 and not self._dag else lo
+            need[u] -= initial
+            need[v] += initial
+        return need
+
+    def _lower_penalty(self):
+        # 固定辺を戻すと閉路ができる場合も、下限シフトなら解ける。
+        if not self._dag or self._ranges or self._scaled:
+            return 0
+        if not any(lo for _, _, lo, _, _ in self._edges):
+            return 0
+        # 正容量の負費用辺があれば、通常辺の DAG 性は従来からの前提。
+        # 全て非負の場合は、下限シフトで扱える閉路も引き続き許す。
+        has_fixed = any(0 < lo == hi for _, _, lo, hi, _ in self._edges)
+        if has_fixed or not any(lo < hi and c < 0 for _, _, lo, hi, c in self._edges):
+            adj = [[] for _ in range(self._n)]
+            for u, v, _, hi, _ in self._edges:
+                if hi:
+                    adj[u].append(v)
+            if topological_sort(adj) is None:
+                return 0
+        return 1 + self._n * max(abs(c) for _, _, _, _, c in self._edges)
+
+    def _build_graph(self, penalty=0, dummy=-1):
+        self._ids: list[int] = []
+        g = self._graph = MCFGraph(self._n + 2, dense=self._dense)
+        offset = 0
+        segments = []
+        for i, (u, v, lo, hi, c) in enumerate(self._edges):
+            if self._scaled and i != dummy:
+                c *= 2
+            if not self._dag and c < 0:
+                offset += hi * c
+                u, v, c = v, u, -c
+            elif penalty:
+                offset += lo * penalty
+                if lo:
+                    segments.append(g.add_edge(u, v, lo, c - penalty))
+            else:
+                offset += lo * c
+            self._ids.append(g.add_edge(u, v, hi - lo, c) if lo < hi else -1)
+        return offset, segments
+
     def _signed_ranges(self, need):
-        # 基準状態の残余辺から、各頂点で実現しうる需給の上下界を求める。
+        # 通常辺だけが追加された段階で残余容量から需給の上下界を求める。
         n = self._n
         lower = [0] * n
         upper = [0] * n
-        for i in range(len(self._edges)):
+        for i in range(len(self._graph._edges)):
             e = self._graph.get_edge(i)
             upper[e.src] += e.cap
             lower[e.dst] -= e.cap
@@ -145,54 +183,22 @@ class GeneralMinCostFlow:
             g.add_edge(s, t, min(supply, demand), 0)
         return s, t
 
-    def _penalty_balance(self):
-        # 下限を戻したときの元の固定需給。固定辺を戻すと閉路になる場合は
-        # upper > lower の辺だけが DAG という既存の契約を優先する。
-        if not self._dag or self._ranges or self._scaled:
-            return None
-        if not any(lo for _, _, lo, _, _ in self._edges):
-            return None
-        balance = self._balance.copy()
-        for u, v, lo, _, _ in self._edges:
-            balance[u] += lo
-            balance[v] -= lo
-        return balance
-
-    def _try_lower_segments(self, s, t):
-        # 単純残余閉路（可変流量では t→s の費用 0 の辺も含む）の
-        # 元費用の絶対値は n * max|cost| 以下。下限の充足を最優先する。
-        penalty = 1 + self._n * max(abs(c) for _, _, _, _, c in self._edges)
-        # 閉路があれば元のグラフで下限シフトを続行する。
-        g = MCFGraph(self._n + 2, dense=self._graph._dense)
-        for u, v, lo, hi, c in self._edges:
-            g.add_edge(u, v, hi - lo, c)
-        segments = []
-        for u, v, lo, _, c in self._edges:
-            if lo:
-                segments.append(g.add_edge(u, v, lo, c - penalty))
-        dual = g._initial_dual(s, t)
-        if dual is None:
-            return None
-        self._graph = g
-        return dual, segments, penalty * sum(lo for _, _, lo, _, _ in self._edges)
-
     def min_cost_bflow(self) -> tuple[bool, int]:
         """最小費用解を構築し (実行可能か, 費用) を返す。実行不能は (False, 0)。"""
+        return self._solve_bflow()
+
+    def _solve_bflow(self, dummy=-1):
         assert not self._solved
         self._solved = True
         n = self._n
+        need = self._shifted_balance()
+        penalty = 0
+        if self._dag and not self._ranges and sum(map(abs, self._balance)) < sum(map(abs, need)):
+            penalty = self._lower_penalty()
+        if penalty:
+            need = self._balance.copy()
+        initial_cost, segments = self._build_graph(penalty, dummy)
         g = self._graph
-        need = self._balance.copy()
-        initial_cost = self._initial_cost
-        segments = []
-        dual = None
-        balance = self._penalty_balance()
-        if balance is not None and sum(map(abs, balance)) < sum(map(abs, need)):
-            result = self._try_lower_segments(n, n + 1)
-            if result is not None:
-                dual, segments, initial_cost = result
-                g = self._graph
-                need = balance
         unbounded_direction = False
         optional = None
         if self._ranges and all(c == 0 for _, _, _, c in self._ranges):
@@ -201,7 +207,7 @@ class GeneralMinCostFlow:
                 return False, 0
         elif self._ranges:
             # 無制限側を頂点ごとの十分大きい値 M_v で置き換える。
-            bound = [abs(b) for b in self._balance]
+            bound = [abs(b) for b in need]
             for src, dst, _, upper, _ in self._edges:
                 bound[src] += 2 * upper
                 bound[dst] += 2 * upper
@@ -227,6 +233,8 @@ class GeneralMinCostFlow:
             z = g.add_vertex()
             need += [0, 0, 0]
             for v, lo, hi, cost in self._ranges:
+                if self._scaled:
+                    cost *= 2
                 lo = -bound[v] if lo == "-inf" else lo
                 hi = bound[v] if hi == "inf" else hi
                 # 範囲の下限 lo は v に固定で課し、残り x - lo を辺 z→v で流す。
@@ -252,10 +260,6 @@ class GeneralMinCostFlow:
                 required += b
             elif b < 0:
                 g.add_edge(v, sink, -b, 0)
-        if dual is not None:
-            # 費用 0 の source→v, v→sink でも縮約費用を非負にする。
-            dual[source], dual[sink] = max(dual), min(dual)
-            g._dual = dual
         sent, cost = g.flow(source, sink, required)
         if sent != required or any(g._edges[i].cap for i in segments):
             return False, 0
@@ -279,7 +283,8 @@ class GeneralMinCostFlow:
         assert self._feasible
         assert 0 <= i < len(self._edges)
         src, dst, lower, upper, cost = self._edges[i]
-        x = self._graph.get_edge(i).flow
+        j = self._ids[i]
+        x = self._graph.get_edge(j).flow if j >= 0 else 0
         flow = upper - x if cost < 0 and not self._dag else lower + x
         return self.Edge(src, dst, lower, upper, flow, cost)
 
@@ -318,14 +323,20 @@ class GeneralMinCostFlow:
         if limit is not None:
             assert limit >= 0
             return limit
-        # 基準フローを除いた残余辺から ∂x(s) の上界・∂x(t) の下界を取る。
+        # 元辺の上下限から流出超過の上界 (s) と流入超過の上界 (t) を取る。
         a = -self._balance[s]
         b = self._balance[t]
-        for e in self._graph.edges():
-            if e.src == s:
-                a += e.cap
-            if e.dst == t:
-                b += e.cap
+        for u, v, lo, hi, _ in self._edges:
+            if u == v:
+                continue
+            if u == s:
+                a += hi
+            if v == s:
+                a -= lo
+            if v == t:
+                b += hi
+            if u == t:
+                b -= lo
         for v, lo, hi, _ in self._ranges:
             if v == s and a is not None:
                 a = None if lo == "-inf" else a - lo
@@ -343,6 +354,7 @@ class GeneralMinCostFlow:
 
     def _direct_st(self, s, t, limit, minimize):
         self._solved = True
+        self._build_graph()
         method = self._graph.min_cost_flow if minimize else self._graph.flow
         flow, cost = method(s, t, limit)
         self._feasible = True
@@ -352,15 +364,13 @@ class GeneralMinCostFlow:
         return flow, cost
 
     def _lower_st(self, s, t, limit, minimize):
-        balance = self._penalty_balance()
-        if balance is None or any(balance):
+        if any(self._balance):
             return None
-        result = self._try_lower_segments(s, t)
-        if result is None:
+        penalty = self._lower_penalty()
+        if not penalty:
             return None
         self._solved = True
-        dual, segments, offset = result
-        self._graph._dual = dual
+        offset, segments = self._build_graph(penalty)
         g = self._graph
         flow, cost = g.min_cost_flow(s, t, limit)
         if any(g._edges[i].cap for i in segments):
@@ -391,9 +401,8 @@ class GeneralMinCostFlow:
             penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
             return self._dummy_flow(s, t, limit, -penalty, 1)
         graph = BFlow(self._n)
-        for i in range(len(self._edges)):
-            e = self._graph.get_edge(i)
-            graph.add_edge(e.src, e.dst, 0, e.cap)
+        for u, v, lo, hi, _ in self._edges:
+            graph.add_edge(u, v, lo, hi)
         for v, b in enumerate(self._balance):
             graph.add_balance(v, b)
         for v, lo, hi, _ in self._ranges:
@@ -418,7 +427,6 @@ class GeneralMinCostFlow:
         # 実費用が負の閉路は 2c±1 < 0 のまま負なので実費用最小が優先され、
         # 実費用 0 で F を減らす閉路だけが -1 になる。倍率は limit に依存しない。
         self._scaled = True
-        self._scale_costs(2)
         return self._dummy_flow(s, t, limit, 1, 2)
 
     def _dummy_flow(self, s, t, limit, flow_cost, scale):
@@ -441,21 +449,12 @@ class GeneralMinCostFlow:
             # F = x。
             u, v, dummy_cost = t, s, flow_cost
         dummy = self.add_edge(u, v, 0, limit, dummy_cost)
-        ok, cost = self.min_cost_bflow()
+        ok, cost = self._solve_bflow(dummy)
+        x = self.get_edge(dummy).flow if ok else 0
         self._edges.pop()
         if not ok:
             return -1, 0
-        x = self._graph.get_edge(dummy).flow
         self._balances[u] -= x
         self._balances[v] += x
         flow = limit - x if forward else x
         return flow, (cost - dummy_cost * x) // scale
-
-    def _scale_costs(self, k):
-        # 求解前に内部の費用を k 倍する。self._edges は元の費用のまま
-        # （get_edge が返す費用と、一般グラフの負費用辺の向きの判定は変わらない）。
-        for e in self._graph._edges:
-            e.cost *= k
-            e.rev.cost *= k
-        self._ranges = [(v, lo, hi, c * k) for v, lo, hi, c in self._ranges]
-        self._initial_cost *= k
