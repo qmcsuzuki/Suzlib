@@ -13,8 +13,22 @@ def rejects(fn, error=AssertionError):
     raise AssertionError("expected exception")
 
 
-def check(n, s, t, amount, edges):
-    best = None
+def random_dag(rng):
+    n = rng.randrange(2, 6)
+    order = list(range(n))
+    rng.shuffle(order)
+    pairs = [(order[i], order[j]) for i in range(n) for j in range(i + 1, n)]
+    edges = []
+    for _ in range(rng.randrange(8)):
+        u, v = rng.choice(pairs)
+        hi = rng.randrange(4)
+        edges.append((u, v, rng.randrange(hi + 1), hi, rng.randrange(-5, 6)))
+    s, t = rng.sample(range(n), 2)
+    return n, s, t, edges
+
+
+def feasible_flows(n, s, t, edges):
+    candidates = []
     for fs in product(*(range(lo, hi + 1) for _, _, lo, hi, _ in edges)):
         balance = [0] * n
         cost = 0
@@ -22,10 +36,33 @@ def check(n, s, t, amount, edges):
             balance[u] += f
             balance[v] -= f
             cost += f * c
-        target = [0] * n
-        target[s], target[t] = amount, -amount
-        if balance == target and (best is None or cost < best):
-            best = cost
+        amount = balance[s]
+        if amount >= 0 and balance[t] == -amount and all(
+            balance[v] == 0 for v in range(n) if v != s and v != t
+        ):
+            candidates.append((amount, cost))
+    return candidates
+
+
+def check_restored(g, n, s, t, amount, best, edges):
+    restored = g.edges()
+    assert len(restored) == len(edges)
+    balance = [0] * n
+    cost = 0
+    for i, e in enumerate(restored):
+        u, v, lo, hi, c = edges[i]
+        assert (e.src, e.dst, e.lower, e.upper, e.cost) == (u, v, lo, hi, c)
+        assert lo <= e.flow <= hi
+        balance[u] += e.flow
+        balance[v] -= e.flow
+        cost += e.flow * c
+    target = [0] * n
+    target[s], target[t] = amount, -amount
+    assert balance == target and cost == best
+
+
+def check(n, s, t, amount, edges):
+    best = min((c for f, c in feasible_flows(n, s, t, edges) if f == amount), default=None)
     for dense in (False, True):
         g = GeneralMinCostFlow(n, dag=True, dense=dense)
         for i, e in enumerate(edges):
@@ -38,32 +75,12 @@ def check(n, s, t, amount, edges):
         if best is None:
             rejects(g.edges)
             continue
-        balance = [0] * n
-        cost = 0
-        for i, e in enumerate(g.edges()):
-            u, v, lo, hi, c = edges[i]
-            assert (e.src, e.dst, e.lower, e.upper, e.cost) == (u, v, lo, hi, c)
-            assert lo <= e.flow <= hi
-            balance[u] += e.flow
-            balance[v] -= e.flow
-            cost += e.flow * c
-        target = [0] * n
-        target[s], target[t] = amount, -amount
-        assert balance == target and cost == best
+        check_restored(g, n, s, t, amount, best, edges)
 
 
 rng = Random(1107)
 for _ in range(1000):
-    n = rng.randrange(2, 6)
-    order = list(range(n))
-    rng.shuffle(order)
-    pairs = [(order[i], order[j]) for i in range(n) for j in range(i + 1, n)]
-    edges = []
-    for _ in range(rng.randrange(8)):
-        u, v = rng.choice(pairs)
-        hi = rng.randrange(4)
-        edges.append((u, v, rng.randrange(hi + 1), hi, rng.randrange(-5, 6)))
-    s, t = rng.sample(range(n), 2)
+    n, s, t, edges = random_dag(rng)
     check(n, s, t, rng.randrange(4), edges)
 
 check(2, 0, 1, 0, [])
@@ -92,29 +109,8 @@ print("GeneralMinCostFlow(dag=True): 2008 brute-force comparisons and regression
 # 可変流量: 上限あり/なし、流量最大優先/費用最小優先を独立に全探索する。
 variable_tests = 0
 for _ in range(500):
-    n = rng.randrange(2, 6)
-    order = list(range(n))
-    rng.shuffle(order)
-    pairs = [(order[i], order[j]) for i in range(n) for j in range(i + 1, n)]
-    edges = []
-    for _ in range(rng.randrange(8)):
-        u, v = rng.choice(pairs)
-        hi = rng.randrange(4)
-        edges.append((u, v, rng.randrange(hi + 1), hi, rng.randrange(-5, 6)))
-    s, t = rng.sample(range(n), 2)
-    candidates = []
-    for fs in product(*(range(lo, hi + 1) for _, _, lo, hi, _ in edges)):
-        balance = [0] * n
-        cost = 0
-        for (u, v, _, _, c), f in zip(edges, fs):
-            balance[u] += f
-            balance[v] -= f
-            cost += f * c
-        amount = balance[s]
-        if amount >= 0 and balance[t] == -amount and all(
-            balance[v] == 0 for v in range(n) if v != s and v != t
-        ):
-            candidates.append((amount, cost))
+    n, s, t, edges = random_dag(rng)
+    candidates = feasible_flows(n, s, t, edges)
     for limit, method, dense in product((None, 0, 1, 3), ("flow", "min_cost_flow"), (False, True)):
         feasible = [x for x in candidates if limit is None or x[0] <= limit]
         key = (lambda x: (-x[0], x[1])) if method == "flow" else (lambda x: (x[1], x[0]))
@@ -129,16 +125,7 @@ for _ in range(500):
         if result[0] == -1:
             rejects(g.edges)
         else:
-            balance = [0] * n
-            cost = 0
-            for e in g.edges():
-                assert e.lower <= e.flow <= e.upper
-                balance[e.src] += e.flow
-                balance[e.dst] -= e.flow
-                cost += e.flow * e.cost
-            target = [0] * n
-            target[s], target[t] = result[0], -result[0]
-            assert balance == target and cost == result[1]
+            check_restored(g, n, s, t, result[0], result[1], edges)
         variable_tests += 1
 
 # 正費用でも下限分は必須。同費用なら min_cost_flow は流量最小。
