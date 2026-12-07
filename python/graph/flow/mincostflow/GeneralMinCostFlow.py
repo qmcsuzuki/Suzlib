@@ -271,7 +271,8 @@ class GeneralMinCostFlow:
             cost += extra
         self._feasible = True
         balances = [0] * n
-        for e in self.edges():
+        for i in range(len(self._edges)):
+            e = self.get_edge(i)
             balances[e.src] += e.flow
             balances[e.dst] -= e.flow
         self._balances = balances
