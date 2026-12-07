@@ -95,7 +95,7 @@ def check_repeated(n, edges, rng):
 def check(n, edges, s, t):
     expected = brute_flow(n, edges, s, t)
     for dense in (False, True):
-        for limit in (None, 0, 1, 2, max(expected), max(expected) + 1):
+        for limit in dict.fromkeys((None, 0, 1, 2, max(expected), max(expected) + 1)):
             for method in ('min_cost_flow', 'flow', 'slope'):
                 g = MCFGraph(n, dense)
                 for e in edges:
