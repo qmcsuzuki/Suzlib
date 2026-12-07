@@ -348,3 +348,16 @@ g.add_balance_range(0, 0, 0)
 assert g.flow(0, 1, 5) == (1, 3)
 assert [e.flow for e in g.edges()] == [1, 0]
 assert [g.balance(v) for v in range(2)] == [1, -1]
+
+# 負費用辺がなければ、DAG 版でも閉路があってよい（区間需給なしの flow / min_cost_flow）。
+# x01 in [1, 2]（費用 1）、x10 in [0, 1]（費用 0）、F = x01 - x10。
+for method, expected, flows in [("flow", (2, 2), [2, 0]), ("min_cost_flow", (0, 1), [1, 1])]:
+    g = GeneralMinCostFlow(2, dag=True)
+    g.add_edge(0, 1, 1, 2, 1)
+    g.add_edge(1, 0, 0, 1, 0)
+    assert getattr(g, method)(0, 1, 5) == expected
+    assert [e.flow for e in g.edges()] == flows
+    p = g.potential()
+    for e in g.edges():
+        rc = e.cost + p[e.src] - p[e.dst]
+        assert not (e.flow < e.upper and rc < 0) and not (e.flow > e.lower and rc > 0)
