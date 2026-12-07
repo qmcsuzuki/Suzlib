@@ -339,3 +339,12 @@ for method in ("flow", "min_cost_flow"):
     assert [g.balance(i) for i in range(2)] == [0, 0]
     p = g.potential()
     assert -1 + p[1] - p[0] == 0
+
+# 区間需給付き最大流では、非負費用の閉路はダミー辺を追加しても扱える。
+g = GeneralMinCostFlow(2, dag=True)
+g.add_edge(0, 1, 0, 1, 3)
+g.add_edge(1, 0, 0, 1, 0)
+g.add_balance_range(0, 0, 0)
+assert g.flow(0, 1, 5) == (1, 3)
+assert [e.flow for e in g.edges()] == [1, 0]
+assert [g.balance(v) for v in range(2)] == [1, -1]

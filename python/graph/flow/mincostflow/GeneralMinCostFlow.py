@@ -426,8 +426,13 @@ class GeneralMinCostFlow:
                 if lo < hi:
                     adj[u].append(v)
             order = topological_sort(adj)
-            assert order is not None, "graph must be a DAG"
-            forward = order.index(s) < order.index(t)
+            if order is None:
+                # 区間需給付きの最大流では F = limit - x としてダミー辺の費用を正に保つ。
+                # 元の残余辺に負費用があれば MCFGraph が従来どおり DAG 性を検査する。
+                assert flow_cost < 0 and self._ranges, "graph must be a DAG"
+                forward = True
+            else:
+                forward = order.index(s) < order.index(t)
         if forward:
             # F = limit - x。
             self.add_balance(s, limit)
