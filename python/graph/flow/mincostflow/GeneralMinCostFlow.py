@@ -2,7 +2,6 @@
 
 from typing import NamedTuple
 
-from python.graph.flow.maxflow.BFlow import BFlow
 from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 from python.graph.topological_sort import topological_sort
 
@@ -396,22 +395,11 @@ class GeneralMinCostFlow:
         result = self._lower_st(s, t, limit, False)
         if result is not None:
             return result
-        if self._dag and not self._ranges:
-            # ダミー辺を通る単純残余閉路では、実辺の費用の絶対値の和は penalty 未満。
-            penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
-            return self._dummy_flow(s, t, limit, -penalty, 1)
-        graph = BFlow(self._n)
-        for u, v, lo, hi, _ in self._edges:
-            graph.add_edge(u, v, lo, hi)
-        for v, b in enumerate(self._balance):
-            graph.add_balance(v, b)
-        for v, lo, hi, _ in self._ranges:
-            graph.add_balance_range(v, lo, hi)
-        edge = graph.add_edge(t, s, 0, limit)
-        if not graph.solve():
-            self._solved = True
-            return -1, 0
-        return self.exact_flow(s, t, graph.maximize_edge(edge))
+        # 流量 1 単位ごとに費用 -penalty。ダミー辺を通る単純残余閉路での実辺と範囲の費用の変化は
+        # penalty 未満なので、流量最大が優先される（補助頂点 z は高々 1 回通り、範囲の辺は高々 2 本）。
+        penalty = 1 + sum(abs(c) for _, _, lo, hi, c in self._edges if lo < hi)
+        penalty += 2 * sum(abs(c) for _, _, _, c in self._ranges)
+        return self._dummy_flow(s, t, limit, -penalty, 1)
 
     def min_cost_flow(self, s: int, t: int, flow_limit: int | None = None) -> tuple[int, int]:
         """0 以上 limit 以下の流量も選んで費用最小。同費用なら流量最小。"""
