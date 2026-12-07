@@ -79,8 +79,11 @@ def check(n, edges, balance, expected):
                 assert reduced <= 0
         if dag:
             # 負費用辺も反転していない。
-            for i, (u, v, _, _, _) in enumerate(edges):
-                assert g._graph.get_edge(i)[:2] == (u, v)
+            for j, (u, v, lo, hi, _) in zip(g._ids, edges):
+                if lo == hi:
+                    assert j == -1
+                else:
+                    assert g._graph.get_edge(j)[:2] == (u, v)
 
 
 rng = Random(81126)
@@ -325,3 +328,14 @@ g.add_balance_range(0, 0, "inf", 1)
 g.add_balance_range(0, "-inf", 0, 2)
 rejects(g.min_cost_bflow)
 print("GeneralMinCostFlow range tests:", tested, "feasible comparisons,", arbitrage, "unbounded rejections")
+
+# 固定辺を戻すと閉路になる。ダミー辺の容量も 0 で、元辺の番号は詰めない。
+for method in ("flow", "min_cost_flow"):
+    g = GeneralMinCostFlow(2, dag=True)
+    for i, edge in enumerate([(0, 1, 0, 0, -9), (0, 1, 2, 2, 3), (1, 0, 0, 3, -1)]):
+        assert g.add_edge(*edge) == i
+    assert getattr(g, method)(0, 1, 0) == (0, 4)
+    assert [e.flow for e in g.edges()] == [0, 2, 2]
+    assert [g.balance(i) for i in range(2)] == [0, 0]
+    p = g.potential()
+    assert -1 + p[1] - p[0] == 0
