@@ -155,4 +155,14 @@ for limit in (None, 10**18):
     g.add_edge(0, 3, 0, 10**18, 0)
     assert g.min_cost_flow(0, 3, limit) == (5, -5)
     assert [e.flow for e in g.edges()] == [0, 0, 5, 5, 0]
+# flow は下限部分を埋めた後に固定して増やす。固定しないと、下限部分を逆にたどる
+# 増加路で流量を増やし、下限を破った解を返す。s=0, u=1, w=2, t=3、u→w に下限 1。
+# 下限を無視すれば s→u→t と s→w→t で流量 2 だが、下限を守ると最大は 1。
+for limit in (None, 5):
+    g = GeneralMinCostFlow(4, dag=True)
+    for e in [(0, 1, 0, 1, 0), (1, 2, 1, 1, 0), (2, 3, 0, 1, 0), (0, 2, 0, 1, 0), (1, 3, 0, 1, 0)]:
+        g.add_edge(*e)
+    assert g.flow(0, 3, limit) == (1, 0)
+    assert [e.flow for e in g.edges()] == [1, 1, 1, 0, 0]
+    assert [g.balance(v) for v in range(4)] == [1, 0, 0, -1]
 print("Variable flow:", variable_tests, "brute-force comparisons and regressions passed")
