@@ -117,7 +117,7 @@ for _ in range(200):
             check(n, edges, required, weights, starts, ends, bc, ec, k, disjoint, once, exact, dense)
             tests += 1
 
-# 特殊帰着を確実に通す。必須なし (点素・共有) / 点素全被覆。
+# 必須なし（点素・共有）と点素全被覆を明示的に生成する。
 # 本数固定・本数上限、負費用、多重辺、復元を全探索と比較する。
 for _ in range(50):
     n = rng.randrange(1, 6)
@@ -141,7 +141,7 @@ for _ in range(50):
                       bc, ec, k, disjoint, once, exact, dense)
                 tests += 1
 
-# 全被覆は「初期単頂点パスからの結合」。同費用なら結合数最大。
+# 費用がすべて 0 の全被覆では本数最小のパスを復元する。
 g = DAGPathCover(4, path_limit=4, start_cost=0,
                  vertex_disjoint=True, required=True, path_count=None, end_cost=0, vertex_gain=0, gain_once=True)
 for u, v in [(0, 1), (1, 2), (2, 3)]:
@@ -149,14 +149,14 @@ for u, v in [(0, 1), (1, 2), (2, 3)]:
 assert g.solve() == (1, 0)
 assert g.paths() == [[0, 1, 2, 3]]
 
-# 全被覆・本数上限の不可能判定。マッチング数が n-K に届かない。
+# 全被覆に必要な本数が上限を超える。
 g = DAGPathCover(4, path_limit=1,
                  vertex_disjoint=True, required=True, path_count=None, start_cost=1, end_cost=0, vertex_gain=0, gain_once=True)
 g.add_edge(0, 1)
 assert g.solve() == (-1, 0)
 rejects(g.paths)
 
-# 始終点制限がある全被覆は一般帰着へフォールバック。
+# 全被覆で始終点を指定したときのパス復元。
 g = DAGPathCover(3, path_count=1, start_capacity=[1, 0, 0],
                  end_capacity=[0, 0, 1],
                  vertex_disjoint=True, required=True, path_limit=None, start_cost=1, end_cost=0, vertex_gain=0, gain_once=True)
@@ -264,7 +264,7 @@ g = DAGPathCover(2, vertex_disjoint=False, required=True, path_count=None,
 g.add_edge(0, 1, 0)
 assert g.solve() == (1, 0)
 assert g.paths() == [[0, 1]]
-# 二部マッチング経路（点素・全必須・本数高々 K）でも、結合費用0なら結合して本数最小。
+# 1 本と 2 本の費用が等しい点素全被覆。上限の省略時・明示時とも 1 本を選ぶ。
 for limit in (None, 2):
     g = DAGPathCover(2, vertex_disjoint=True, required=True, path_count=None,
                      path_limit=limit, start_cost=1, end_cost=0, vertex_gain=0, gain_once=True)
