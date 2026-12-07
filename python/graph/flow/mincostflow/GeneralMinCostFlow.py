@@ -50,7 +50,7 @@ class GeneralMinCostFlow:
         dag=True: 負費用辺も下限から始め、DAG 上の初期ポテンシャルで扱う。負費用辺の上限まで最初に流さずに済むので、負費用辺が多く流す量が少ない問題では大幅に速い（大容量の辺が主な問題では
         dag=False の方が速いこともある）。upper > lower の辺全体が DAG であることを仮定し、
         正容量の負費用辺があるのに閉路があれば求解時に AssertionError（負費用の範囲も負費用辺と数える）。
-        flow / min_cost_flow は経路によって負費用辺がなくても DAG を assert する。
+        負費用辺（幅が正の負費用の範囲を含む）がなければ、閉路があっても flow / min_cost_flow を含めて解ける。
         dag=True で区間需給がなく、下限を戻した元の需給の絶対値和の方が小さいときは、下限部分を
         費用 c - P（P = 1 + n * max|c|）の平行辺にして先に流さない（増流量が下限の和によらない）。
         下限部分が埋まらなければ実行不能。値の固定された辺も含めて閉路があれば従来の方法を使う。
@@ -414,10 +414,9 @@ class GeneralMinCostFlow:
                     adj[u].append(v)
             order = topological_sort(adj)
             if order is None:
-                # 区間需給付きの最大流では F = limit - x としてダミー辺の費用を正に保つ。
+                # 閉路があればダミー辺の費用を非負に保つ向きにする（flow は s→t、min_cost_flow は t→s）。
                 # 元の残余辺に負費用があれば MCFGraph が従来どおり DAG 性を検査する。
-                assert flow_cost < 0 and self._ranges, "graph must be a DAG"
-                forward = True
+                forward = flow_cost < 0
             else:
                 forward = order.index(s) < order.index(t)
         if forward:
