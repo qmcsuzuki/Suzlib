@@ -1,7 +1,6 @@
 # competitive-verifier: TITLE DAG の最小費用パス被覆・パス選択
 
 from python.graph.flow.mincostflow.GeneralMinCostFlow import GeneralMinCostFlow
-from python.graph.flow.mincostflow.MinCostFlow import MCFGraph
 
 
 class DAGPathCover:
@@ -15,25 +14,13 @@ class DAGPathCover:
         DAGPathCover(n, vertex_disjoint=False, required=False, path_count=K, path_limit=None, start_cost=0, end_cost=0, vertex_gain=weights, gain_once=True)
 
     ネットワークは常に DAG のまま。K=0 と点素で本数ちょうど K>n は早期終了する。
-    - 点素・全頂点必須・全頂点で開始終了可能: 二部マッチングに帰着し、
-      全辺の下限が0なので MCFGraph を直接使う。
-      初期状態は全頂点が単独パス。辺 u→v の結合費用は c_uv-C_u-B_v。
-      本数ちょうど K は n-K 個のマッチ、本数高々 K は n 単位の流量と
-      容量 K の s→t 直通辺で表す。
-    - その他: 頂点を in/out に分割し、必須頂点の in→out 辺に下限1を付けた
-      s-t 流を GeneralMinCostFlow(dag=True) で解く。本数ちょうど K は exact_flow(s, t, K)、
-      高々 K は min_cost_flow(s, t, K)。
+    頂点を in/out に分割し、必須頂点の in→out 辺に下限1を付けた s-t 流を
+    GeneralMinCostFlow(dag=True) で解く。本数ちょうど K は exact_flow(s, t, K)、
+    高々 K は min_cost_flow(s, t, K)。本数 = s-t 流量なので、min_cost_flow の
+    「同費用なら流量最小」がそのまま「同費用なら本数最小」になる。
 
-    同費用なら本数最小とするための費用拡大は、上限 K に依存しない。
-    - 分割グラフ: 本数 = s-t 流量なので、GeneralMinCostFlow.min_cost_flow
-      の「同費用なら流量最小」をそのまま使う（内部の倍率は2）。
-    - 二部マッチングの本数高々 K: 本数 = 直通辺の流量。結合費用を2倍し直通辺を
-      費用1にする。単純閉路は直通辺を高々1回通るので、実費用が負の閉路は負の
-      まま残り、実費用0で本数を減らす閉路だけが負になる。
-    - 本数ちょうど K では本数が固定なので拡大しない。
-
-    n 頂点 m 辺、実効本数上限 K、必須頂点数 R、増流回数上界 A として
-    必須なしは A<=K、点素全被覆は A<=n、一般の場合は A<=K+R。
+    n 頂点 m 辺、実効本数上限 K として、増流回数は高々 K。必須頂点の下限 1 は
+    GeneralMinCostFlow が平行辺として扱うので、増流回数に入らない。
     """
 
     def __init__(
@@ -141,9 +128,6 @@ class DAGPathCover:
                 return -1, 0
             self._count = 0
             return 0, 0
-        if (self._disjoint and all(self._required)
-                and all(self._start_capacity) and all(self._end_capacity)):
-            return self._solve_full_cover(k)
         return self._solve_lower_bound(k)
 
     def _check_dag(self) -> None:
@@ -206,42 +190,6 @@ class DAGPathCover:
         end_flow = [g.get_edge(i).flow if i >= 0 else 0 for i in ends]
         edge_flow = [g.get_edge(i).flow for i in edge_ids]
         return self._store(start_flow, end_flow, edge_flow, cost)
-
-    def _solve_full_cover(self, k: int) -> tuple[int, int]:
-        """点素全被覆、全頂点で開始終了可能。単頂点パスから結合する二部 MCF。
-
-        全辺の下限が0なので MCFGraph を直接使う。DAG 判定は呼び出し側で行う。
-        """
-        n = self._n
-        s, t = 2 * n, 2 * n + 1
-        g = MCFGraph(t + 1, dense=self._dense)
-        join = [c - self._end_cost[u] - self._start_cost[v] for u, v, c in self._edges]
-        # 番号順 s, 左, 右, t がトポロジカル順で、初期ポテンシャルは1パス。
-        for v in range(n):
-            g.add_edge(s, v, 1, 0)
-            g.add_edge(n + v, t, 1, 0)
-        if self._exact is None:
-            # n 単位を、マッチング辺か高々 k 単位の直通辺で流す。
-            # 結合費用を2倍し直通辺を費用1にすると、同費用ならマッチ数最大。
-            edge_ids = [g.add_edge(u, n + v, 1, 2 * c)
-                        for (u, v, _), c in zip(self._edges, join)]
-            g.add_edge(s, t, k, 1)
-            demand = n
-        else:
-            edge_ids = [g.add_edge(u, n + v, 1, c)
-                        for (u, v, _), c in zip(self._edges, join)]
-            demand = n - k
-        if g.flow(s, t, demand)[0] != demand:
-            return -1, 0
-        edge_flow = [g.get_edge(i).flow for i in edge_ids]
-        starts = [1] * n
-        ends = [1] * n
-        for (u, v, _), f in zip(self._edges, edge_flow):
-            starts[v] -= f
-            ends[u] -= f
-        base = sum(self._start_cost) + sum(self._end_cost) - sum(self._gain)
-        return self._store(starts, ends, edge_flow,
-                           base + sum(f * c for f, c in zip(edge_flow, join)))
 
     def paths(self) -> list[list[int]]:
         """直近の解の頂点列を独立なリストで返す。未計算・失敗後は RuntimeError。
