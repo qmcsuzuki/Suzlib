@@ -27,6 +27,13 @@ def check(matching: BipartiteMatching, edges: list[tuple[int, int] | None]) -> N
         used_right.add(right)
     assert len(used_left) == matching.size
 
+    left, right = matching.min_vertex_cover()
+    assert len(left) + len(right) == matching.size
+    assert all(u in left or v in right for u, v in active)
+    left, right = matching.max_independent_set()
+    assert len(left) + len(right) == matching.n_left + matching.n_right - matching.size
+    assert all(u not in left or v not in right for u, v in active)
+
 
 def test_add_edge_after_solve() -> None:
     matching = BipartiteMatching(2, 2)

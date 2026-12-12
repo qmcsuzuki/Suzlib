@@ -8,8 +8,8 @@ class BipartiteMatching:
 
     辺番号を維持するため、削除済み辺も内部に保持する。
     累積追加辺数を A とすると、辺情報の保持には O(A) の空間を使い、
-    edges は O(A)、matching_edge_ids は solve 後に O(V + A)、
-    CSR の再構築は O(V + A) 時間を要する。
+    edges は O(A)、matching_edge_ids は solve 後に O(V + A)。
+    初回求解には CSR を使い、更新または交互路探索の初回に隣接リストへ移す。
     """
 
     def __init__(self, n_left: int, n_right: int) -> None:
@@ -28,7 +28,6 @@ class BipartiteMatching:
         self._removed_edges: set[int] = set()
         self._start: list[int] = []
         self._to: list[int] = []
-        self._csr_built = False
         self._solved = False
 
     def add_edge(self, left: int, right: int) -> int:
@@ -57,19 +56,8 @@ class BipartiteMatching:
         ]
 
     def _build_csr(self) -> None:
-        """現在の辺を左頂点ごとの CSR にまとめる。再構築は累積追加辺数 A に対し O(V + A)。"""
-        if self._csr_built:
-            return
-
-        removed = self._removed_edges
-        if removed:
-            edges = [
-                edge
-                for edge_id, edge in enumerate(self._edges)
-                if edge_id not in removed
-            ]
-        else:
-            edges = self._edges.copy()
+        """初回求解用に左頂点ごとの CSR を構築する。"""
+        edges = self._edges.copy()
         shuffle(edges)
 
         shift = self._edge_shift
@@ -89,15 +77,15 @@ class BipartiteMatching:
 
         self._start = start
         self._to = to
-        self._csr_built = True
 
     def _materialize_adjacency(self) -> None:
-        """更新操作のため、必要になった時だけ可変な隣接リストを生成する。"""
+        """初回求解後、必要になった時だけ CSR を可変な隣接リストに変換する。"""
         if self.g is not None:
             return
-        self._build_csr()
         start = self._start
         to = self._to
+        self._start = []
+        self._to = []
         self.g = [
             to[start[left]:start[left + 1]]
             for left in range(self.n_left)
@@ -363,43 +351,34 @@ class BipartiteMatching:
         self._solved = True
         return self.size
 
-    def _augment_once(self) -> bool:
-        """全ての未マッチ左頂点から交互 BFS を1回だけ行い、増大路を1本だけ反転する。"""
+    def _alternating_bfs(self) -> tuple[list[int], int, int]:
+        """左の親配列（未訪問 -1、始点 -2）と増大路の最後の辺を返す。なければ辺は (-1, -1)。"""
         self._materialize_adjacency()
         assert self.g is not None
-        g = self.g
-        mate_left = self.mate_left
-        mate_right = self.mate_right
-
-        queue: list[int] = []
         parent = [-1] * self.n_left
-        seen = [False] * self.n_left
-        for left in range(self.n_left):
-            if mate_left[left] == -1:
-                seen[left] = True
-                queue.append(left)
+        queue = [u for u, v in enumerate(self.mate_left) if v == -1]
+        for u in queue:
+            parent[u] = -2
+        for u in queue:
+            for v in self.g[u]:
+                w = self.mate_right[v]
+                if w == -1:
+                    return parent, u, v
+                if parent[w] == -1:
+                    parent[w] = u
+                    queue.append(w)
+        return parent, -1, -1
 
-        q_front = 0
-        while q_front < len(queue):
-            left = queue[q_front]
-            q_front += 1
-            matched_right = mate_left[left]
-            for right in g[left]:
-                if right == matched_right:
-                    continue
-                next_left = mate_right[right]
-                if next_left == -1:
-                    while right != -1:
-                        mate_right[right] = left
-                        right, mate_left[left] = mate_left[left], right
-                        left = parent[left]
-                    self.size += 1
-                    return True
-                if not seen[next_left]:
-                    seen[next_left] = True
-                    parent[next_left] = left
-                    queue.append(next_left)
-        return False
+    def _augment_once(self) -> bool:
+        parent, u, v = self._alternating_bfs()
+        if u == -1:
+            return False
+        while u >= 0:
+            self.mate_right[v] = u
+            v, self.mate_left[u] = self.mate_left[u], v
+            u = parent[u]
+        self.size += 1
+        return True
 
     def increment_edge(self, left: int, right: int) -> bool:
         """最大マッチング構築後に辺を1本追加し、サイズが増えたかを返す。"""
@@ -417,7 +396,6 @@ class BipartiteMatching:
         base = left << self._edge_shift
         self._edges.extend(base | right for right in rights)
         self.g[left].extend(rights)
-        self._csr_built = False
 
         if self.size == min(self.n_left, self.n_right):
             return False
@@ -442,7 +420,6 @@ class BipartiteMatching:
         for left in lefts:
             self._edges.append((left << self._edge_shift) | right)
             self.g[left].append(right)
-        self._csr_built = False
 
         if self.size == min(self.n_left, self.n_right):
             return False
@@ -469,7 +446,6 @@ class BipartiteMatching:
         right = edge & self._edge_mask
         self._removed_edges.add(edge_id)
         self.g[left].remove(right)
-        self._csr_built = False
 
         if self.mate_left[left] != right:
             return False
@@ -552,32 +528,10 @@ class BipartiteMatching:
     def _reachable_sets(self) -> tuple[list[bool], list[bool]]:
         """未マッチ左頂点から交互路で到達可能な左右の頂点集合を返す。"""
         self.solve()
-        self._build_csr()
-        start = self._start
-        to = self._to
-        seen_left = [False] * self.n_left
-        seen_right = [False] * self.n_right
-        queue: list[int] = []
-        for left in range(self.n_left):
-            if self.mate_left[left] == -1:
-                seen_left[left] = True
-                queue.append(left)
-
-        q_front = 0
-        while q_front < len(queue):
-            left = queue[q_front]
-            q_front += 1
-            matched_right = self.mate_left[left]
-            for i in range(start[left], start[left + 1]):
-                right = to[i]
-                if right == matched_right or seen_right[right]:
-                    continue
-                seen_right[right] = True
-                next_left = self.mate_right[right]
-                if next_left != -1 and not seen_left[next_left]:
-                    seen_left[next_left] = True
-                    queue.append(next_left)
-        return seen_left, seen_right
+        parent, _, _ = self._alternating_bfs()
+        left = [p != -1 for p in parent]
+        # 最大マッチングでは、到達可能な右頂点は到達可能な左頂点のマッチ相手に限り、逆も成り立つ。
+        return left, [u != -1 and left[u] for u in self.mate_right]
 
     def min_vertex_cover(self) -> tuple[list[int], list[int]]:
         """最小頂点被覆を (左頂点列, 右頂点列) で返す。"""
