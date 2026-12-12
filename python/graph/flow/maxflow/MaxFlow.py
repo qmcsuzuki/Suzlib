@@ -255,53 +255,29 @@ class MFGraph:
             F = g.flow(s, t)
             maximum = g.increase_edge(i)  # 総流量 F を保って指定辺を最大化
         """
-        assert 0 <= i < (len(self._to) >> 1)
-        j = i << 1
-        cap = self._cap
-        forward, reverse = cap[j], cap[j ^ 1]
-        if limit is None:
-            limit = forward
-        else:
-            assert limit >= 0
-            limit = min(limit, forward)
-        if limit == 0:
-            return reverse
-        u, v = self._to[j ^ 1], self._to[j]
-        if u == v:
-            delta = limit
-        else:
-            # 指定辺の取り消しを禁止。正方向 u→v は v-u 増加路に入らない。
-            cap[j ^ 1] = 0
-            delta = self.flow(v, u, limit)
-        cap[j] = forward - delta
-        cap[j ^ 1] = reverse + delta
-        return cap[j ^ 1]
+        return self._adjust_edge(2 * i, limit)
 
     def decrease_edge(self, i: int, limit: int | None = None) -> int:
         """総流量や全頂点の収支を保ちながら、辺 i の流量を減らし、変更後の辺流量を返す。
         limit は非負の減少量上限。None なら可能な限り減らす。
         """
-        assert 0 <= i < (len(self._to) >> 1)
-        j = i << 1
+        return self._adjust_edge(2 * i + 1, limit)
+
+    def _adjust_edge(self, j: int, limit: int | None) -> int:
+        """残余辺 j に流し、元辺の流量（奇数側の残余容量）を返す。"""
         cap = self._cap
-        forward, reverse = cap[j], cap[j ^ 1]
-        if limit is None:
-            limit = reverse
-        else:
-            assert limit >= 0
-            limit = min(limit, reverse)
-        if limit == 0:
-            return reverse
-        u, v = self._to[j ^ 1], self._to[j]
-        if u == v:
-            delta = limit
-        else:
-            # 指定辺への再送を禁止。逆方向 v→u は u-v 増加路に入らない。
-            cap[j] = 0
-            delta = self.flow(u, v, limit)
-        cap[j] = forward + delta
-        cap[j ^ 1] = reverse - delta
-        return cap[j ^ 1]
+        assert 0 <= j < len(cap)
+        assert limit is None or limit >= 0
+        f = cap[j] if limit is None else min(cap[j], limit)
+        if f:
+            u, v = self._to[j ^ 1], self._to[j]
+            # v から u に戻るとき、指定辺の逆辺を使わせない。
+            rev = cap[j ^ 1]
+            cap[j ^ 1] = 0
+            delta = f if u == v else self.flow(v, u, f)
+            cap[j] -= delta
+            cap[j ^ 1] = rev + delta
+        return cap[j | 1]
 
     def change_capacity(self, i: int, new_cap: int, s: int, t: int) -> int:
         """最大 s-t フローを保つよう辺 i の容量を変更し、総流量の変化量を返す。
