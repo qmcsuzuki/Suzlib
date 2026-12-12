@@ -90,7 +90,6 @@ class DAGPathCover:
         self._used = False
         self._count = -1
         self._starts: list[int] = []
-        self._ends: list[int] = []
         self._edge_flow: list[int] = []
 
     def add_edge(self, u: int, v: int, cost: int = 0) -> int:
@@ -147,22 +146,12 @@ class DAGPathCover:
         if len(order) != n:
             raise ValueError("graph must be a DAG")
 
-    def _store(self, starts: list[int], ends: list[int],
-               edge_flow: list[int], cost: int) -> tuple[int, int]:
-        """各帰着で共通の復元用情報を保存する。"""
-        self._starts = starts
-        self._ends = ends
-        self._edge_flow = edge_flow
-        self._count = sum(starts)
-        return self._count, cost
-
     def _solve_lower_bound(self, k: int) -> tuple[int, int]:
         """頂点を in/out に分割し、必須頂点を下限1とする DAG 上の s-t 流。"""
         n = self._n
         s, t = 0, 2 * n + 1
         g = GeneralMinCostFlow(t + 1, dag=True, dense=self._dense)
         starts = [-1] * n
-        ends = [-1] * n
         for v in range(n):
             vin = 2 * v + 1
             start_cap = self._start_capacity[v]
@@ -172,7 +161,7 @@ class DAGPathCover:
                 starts[v] = g.add_edge(s, vin, 0, cap, self._start_cost[v])
             if end_cap:
                 cap = k if end_cap < 0 else min(k, end_cap)
-                ends[v] = g.add_edge(vin + 1, t, 0, cap, self._end_cost[v])
+                g.add_edge(vin + 1, t, 0, cap, self._end_cost[v])
             r = 1 if self._required[v] else 0
             upper = 1 if self._disjoint or self._once else k
             g.add_edge(vin, vin + 1, r, max(upper, r), -self._gain[v])
@@ -186,10 +175,10 @@ class DAGPathCover:
             count, cost = g.exact_flow(s, t, k)
         if count < 0:
             return -1, 0
-        start_flow = [g.get_edge(i).flow if i >= 0 else 0 for i in starts]
-        end_flow = [g.get_edge(i).flow if i >= 0 else 0 for i in ends]
-        edge_flow = [g.get_edge(i).flow for i in edge_ids]
-        return self._store(start_flow, end_flow, edge_flow, cost)
+        self._starts = [g.get_edge(i).flow if i >= 0 else 0 for i in starts]
+        self._edge_flow = [g.get_edge(i).flow for i in edge_ids]
+        self._count = count
+        return count, cost
 
     def paths(self) -> list[list[int]]:
         """直近の解の頂点列を独立なリストで返す。未計算・失敗後は RuntimeError。
@@ -207,25 +196,23 @@ class DAGPathCover:
             raise RuntimeError("call solve() and check feasibility before paths()")
         if self._count == 0:
             return []
-        adj = [[] for _ in range(self._n)]
+        outgoing = [[] for _ in range(self._n)]
+        remaining = self._edge_flow.copy()
         for i, (u, _, _) in enumerate(self._edges):
-            if self._edge_flow[i]:
-                adj[u].append(i)
-        remain = self._edge_flow.copy()
-        ends = self._ends.copy()
-        current = [0] * self._n
-        result = []
+            if remaining[i]:
+                outgoing[u].append(i)
+        # 流量保存により、各頂点の終了本数は開始本数＋流入量－流出量で決まる。
+        paths = []
         for start, count in enumerate(self._starts):
             for _ in range(count):
-                v = start
-                path = [] if edge_ids else [v]
-                while ends[v] == 0:
-                    while remain[adj[v][current[v]]] == 0:
-                        current[v] += 1
-                    i = adj[v][current[v]]
-                    remain[i] -= 1
-                    v = self._edges[i][1]
-                    path.append(i if edge_ids else v)
-                ends[v] -= 1
-                result.append(path)
-        return result
+                u = start
+                path = [] if edge_ids else [u]
+                while outgoing[u]:
+                    i = outgoing[u][-1]
+                    remaining[i] -= 1
+                    if not remaining[i]:
+                        outgoing[u].pop()
+                    u = self._edges[i][1]
+                    path.append(i if edge_ids else u)
+                paths.append(path)
+        return paths
