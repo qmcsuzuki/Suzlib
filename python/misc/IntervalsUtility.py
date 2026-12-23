@@ -2,117 +2,113 @@
 
 # find 系: https://atcoder.jp/contests/arc190/submissions/61691736
 
-from python.data_structure.SortedMultiset import SortedMultiset
+from bisect import bisect_left, bisect_right
+from python.data_structure.array1D.FenwickTree import FenwickTree
+
+
+def _events(A, B, axis, sign):
+    # 同じ端点では B の更新を A の照会より先に処理する。
+    m = len(B)
+    N = len(A) + m
+    scale = sign*N
+    events = [b[axis]*scale+j for j,b in enumerate(B)]
+    events.extend(a[axis]*scale+m+i for i,a in enumerate(A))
+    events.sort()
+    return events
 
 
 class IntervalsUtility:
-    """空でない半開区間 [l,r) の列を扱う。座標は整数。"""
-    def __init__(self,LR):
-        """非空の半開整数区間の列を保存し、区間数を設定する。"""
+    """非空の半開整数区間の列 A を、同形式の列 B と比較する。
+    B 省略時は A 内で i != j のみを扱う。B に A を明示すると自己も含む。
+    find は (i,j) を一組、なければ (-1,-1) を返す。count は各 i に対する j の個数を返す。
+    N = len(A) + len(B) として、特記のない操作は O(N log N) 時間、O(N) 空間。
+    """
+    def __init__(self, LR):
         self.n = len(LR)
-        self.LRI = [(*lst,i) for i,lst in enumerate(LR)]
+        self.LRI = [(l,r,i) for i,(l,r) in enumerate(LR)]
         self.L, self.R = zip(*LR) if LR else ((), ())
 
-    def find_non_overlapping_pair(self):
-        """
-        return (i,j) with [Li,Ri) ∩ [Lj,Rj) = empty
-        return (-1,-1) if no such intervals
-        """
-        if self.n < 2: return (-1,-1)
-        lmax, rmin, ridx = self.LRI[0]
-        lidx = ridx
-        for l,r,i in self.LRI:
-            if rmin > r: rmin = r; ridx = i
-            if lmax < l: lmax = l; lidx = i
-        return (ridx,lidx) if rmin <= lmax else (-1,-1)
+    def find_non_overlapping_pair(self, B=None):
+        """A[i] と B[j] が交わらない組を O(N) 時間で探す。"""
+        if B is None: B = self.LRI
+        if not self.n or not B: return -1,-1
+        i = min(range(self.n), key=self.R.__getitem__)
+        j = max(range(len(B)), key=lambda j: B[j][0])
+        if self.R[i] <= B[j][0]: return i,j
+        i = max(range(self.n), key=self.L.__getitem__)
+        j = min(range(len(B)), key=lambda j: B[j][1])
+        if B[j][1] <= self.L[i]: return i,j
+        return -1,-1
 
-    def find_including_pair(self):
-        """
-        return (i,j) with [Li,Ri) ⊆ [Lj,Rj)
-        return (-1,-1) if no such intervals
-        """
-        pi = -1
-        pr = None
-        for l,r,i in sorted(self.LRI, key=lambda x: (x[0], -x[1])):
-            if pr is not None and r <= pr:
-                return i,pi
-            pi, pr = i, r
-        return (-1,-1)
+    def find_including_pair(self, B=None):
+        """A[i] ⊆ B[j] となる組を探す。"""
+        if B is None:
+            # 左端順で隣り合う区間を調べる。左端が等しければ必ず一方が他方を含む。
+            j = -1
+            for v in sorted(l*self.n+i for l,r,i in self.LRI):
+                i = v % self.n
+                if j != -1:
+                    if self.R[i] <= self.R[j]: return i,j
+                    if self.L[i] == self.L[j]: return j,i
+                j = i
+            return -1,-1
 
-    def count_non_overlapping_intervals(self):
-        """
-        return res: list[int], where res[i] = #{j | LR[i] ∩ LR[j] = empty}
-        """
-        n = len(self.LRI)
-        events = [] # (position, is_l, index)
-        for l,r,i in self.LRI:
-            events.append((2*l+1)*n+i)
-            events.append((2*r+0)*n+i)
-        events.sort()
-        # count j with R[j] <= L[i] for each i
-        res = [0]*n
-        c = 0
-        for v in events:
-            if (v//n)&1: res[v%n] += c # l
-            else: c += 1 # r
-        # count j with R[i] <= L[j] for each i
-        c = 0
-        for v in events[::-1]:
-            if (v//n)&1: c += 1 # l
-            else: res[v%n] += c # r
-        return res
+        m = len(B)
+        j = -1
+        for v in _events(self.LRI, B, 0, 1):
+            k = v % (self.n+m)
+            if k < m:
+                if j == -1 or B[k][1] > B[j][1]: j = k
+            elif j != -1 and self.R[k-m] <= B[j][1]:
+                return k-m,j
+        return -1,-1
+
+    def count_non_overlapping_intervals(self, B=None):
+        """A[i] と交わらない B[j] の個数を返す。"""
+        if B is None: B = self.LRI
+        L = sorted(b[0] for b in B)
+        R = sorted(b[1] for b in B)
+        return [bisect_right(R,l) + len(B) - bisect_left(L,r) for l,r,i in self.LRI]
+
+    def count_including_intervals(self, B=None):
+        """B[j] ⊆ A[i] となる j の個数を返す。"""
+        return _count(self.LRI, B, -1)
+
+    def count_included_by_intervals(self, B=None):
+        """A[i] ⊆ B[j] となる j の個数を返す。"""
+        return _count(self.LRI, B, 1)
+
+
+def _count(A, B, sign):
+    # sign = 1 なら左端昇順・右端降順。逆の包含は両方の向きを反転する。
+    same = B is None
+    if same: B = A
+    m = len(B)
+    N = len(A) + m
+    rank = [0]*N
+    # B には右端順の連番、A には右端の条件を満たす B の個数を割り当てる。
+    k = 0
+    for v in _events(A, B, 1, -sign):
+        i = v % N
+        rank[i] = k
+        if i < m: k += 1
+
+    ft = FenwickTree(m)
+    res = [0]*len(A)
+    for v in _events(A, B, 0, sign):
+        i = v % N
+        if i < m:
+            ft.add(rank[i], 1)
+        else:
+            res[A[i-m][2]] = ft.prefix_sum(rank[i]) - same
+    return res
 
 
 def intervals_including(LRI):
-    """
-    count j with [lj,rj) ⊆ [li,ri) for each i
-    """
-    n = len(LRI)
-    res = [0]*n
+    """(l,r,i) の列について、区間 i が含む他の区間数を添字順に返す。"""
+    return _count(LRI, None, -1)
 
-    s = SortedMultiset()
-    LRI.sort(key=lambda x:x[1])
-    LRI.sort(key=lambda x:-x[0])
-    pl = pr = -1
-    q = []
-    for l,r,i in LRI:
-        if pl == l and pr == r:
-            q.append(i)
-        else:
-            for j in q: # consider the same intervals
-                res[j] += len(q)-1
-                s.add(pr)
-            q = [i]
-            pl = l
-            pr = r
-        res[i] += s.index_right(r)
-    for j in q:
-        res[j] += len(q)-1
-    return res
 
 def intervals_included_by(LRI):
-    """
-    count j with [li,ri) ⊆ [lj,rj) for each i
-    """
-    n = len(LRI)
-    res = [0]*n
-
-    s = SortedMultiset()
-    LRI.sort(key=lambda x:x[0])
-    LRI.sort(key=lambda x:-x[1])
-    pl = pr = -1
-    q = []
-    for l,r,i in LRI:
-        if pl == l and pr == r:
-            q.append(i)
-        else:
-            for j in q: # consider the same intervals
-                res[j] += len(q)-1
-                s.add(pl)
-            q = [i]
-            pl = l
-            pr = r
-        res[i] += s.index_right(l)
-    for j in q:
-        res[j] += len(q)-1
-    return res
+    """(l,r,i) の列について、区間 i を含む他の区間数を添字順に返す。"""
+    return _count(LRI, None, 1)
