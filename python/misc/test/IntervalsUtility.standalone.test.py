@@ -10,31 +10,35 @@ def check_intervals(A, B=None):
     same = B is None
     disjoint = []
     included = []
-    counts = [0]*len(A)
-    inside = [0]*len(A)
-    outside = [0]*len(A)
+    other = A if same else B
+    wt = [(-2,0,3,1)[j%4] for j in range(len(other))]
+    counts = [[0]*len(A) for _ in range(6)]
+    weighted = [[0]*len(A) for _ in range(6)]
     for i,(l,r) in enumerate(A):
-        for j,(x,y) in enumerate(A if same else B):
+        for j,(x,y) in enumerate(other):
             if same and i == j: continue
-            if r <= x or y <= l:
-                disjoint.append((i,j))
-                counts[i] += 1
-            if x <= l and r <= y:
-                included.append((i,j))
-                outside[i] += 1
-            if l <= x and y <= r:
-                inside[i] += 1
+            length = max(0, min(r,y)-max(l,x))
+            if not length: disjoint.append((i,j))
+            if x <= l and r <= y: included.append((i,j))
+            values = (length == 0, length > 0, l <= x and y <= r, x <= l and r <= y,
+                      l < x < r < y or x < l < y < r, length)
+            for k,v in enumerate(values):
+                counts[k][i] += v
+                weighted[k][i] += v*wt[j]
 
     for result, pairs in [(util.find_non_overlapping_pair(B), disjoint),
                           (util.find_including_pair(B), included)]:
         assert result in pairs if pairs else result == (-1,-1)
-    assert util.count_non_overlapping_intervals(B) == counts
-    assert util.count_including_intervals(B) == inside
-    assert util.count_included_by_intervals(B) == outside
+    methods = (util.count_non_overlapping_intervals, util.count_overlapping_intervals,
+               util.count_including_intervals, util.count_included_by_intervals,
+               util.count_crossing_intervals, util.sum_overlap_lengths)
+    for k,method in enumerate(methods):
+        assert method(B) == counts[k], (method.__name__, A, B)
+        assert method(B, wt) == weighted[k], (method.__name__, A, B, wt)
     if same:
         LRI = [(l,r,i) for i,(l,r) in enumerate(A)][::-1]
-        assert intervals_including(LRI) == inside
-        assert intervals_included_by(LRI) == outside
+        assert intervals_including(LRI) == counts[2]
+        assert intervals_included_by(LRI) == counts[3]
 
 
 if __name__ == "__main__":
@@ -51,3 +55,4 @@ if __name__ == "__main__":
     check_intervals(A)
     check_intervals(A, A)
     check_intervals(A, [(-10**9,10**9), (-5,0), (1,10**9)])
+    check_intervals([(0,4), (1,5)], [(-1,2), (0,5), (2,6), (2,6), (4,7)])
